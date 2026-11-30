@@ -1,12 +1,11 @@
 import { useMemo, useState } from 'react'
 import { AreaChart, BarChart3, BarChartHorizontal, Copy, Donut, Layers, LineChart, Pencil, PieChart, Plus, Star, Tags, Trash2 } from 'lucide-react'
-import { AGG_HELP, AGG_LABEL, CHART_LABEL, DIM_LABEL, TYPE_LABEL, aggregationsFor, checkChartTypes, dimensionsFor, filterSessions, normalizeChart, rangeLabel, splitsFor } from '../lib/analytics'
+import { AGG_HELP, AGG_LABEL, CHART_LABEL, TYPE_LABEL, aggregationsFor, checkChartTypes, dimText, dimTopicsFor, dimensionsFor, filterSessions, normalizeChart, rangeLabel, splitsFor } from '../lib/analytics'
 import { uid } from '../lib/mock'
 import { useStore } from '../lib/store'
 import type { Aggregation, ChartConfig, ChartType, Dimension, Session } from '../types'
 import { ChartView } from './Chart'
-import { FilterBar } from './Shared'
-import { Badge, Button, Confirm, Drawer, Empty, Field, Segmented } from './ui'
+import { Badge, Button, Confirm, Drawer, Empty, Field } from './ui'
 
 const ICONS: Record<ChartType, typeof BarChart3> = { bar: BarChartHorizontal, column: BarChart3, line: LineChart, area: AreaChart, pie: PieChart, donut: Donut, stacked: Layers }
 const TYPE_HINT: Record<ChartType, string> = {
@@ -37,10 +36,10 @@ export function ChartsSection({ sessions, onEdit, onNewTopic }: { sessions: Sess
             Charts
           </h2>
           <div className="section-sub" style={{ margin: '4px 0 0' }}>
-            Every chart here is one you designed from your topics. They follow the filters above — click a value to see the calls behind it.
+            Every chart here is one you designed from your structured output fields. They follow the filters above — click a value to see the calls behind it.
           </div>
         </div>
-        <Button variant="primary" disabled={!hasTopics} title={hasTopics ? undefined : 'Create a topic first'} onClick={() => onEdit({ id: null })}>
+        <Button variant="primary" disabled={!hasTopics} title={hasTopics ? undefined : 'Add a structured output field first'} onClick={() => onEdit({ id: null })}>
           <Plus size={13} /> New chart
         </Button>
       </div>
@@ -49,11 +48,11 @@ export function ChartsSection({ sessions, onEdit, onNewTopic }: { sessions: Sess
         <div className="card">
           {hasTopics ? (
             <Empty icon={<BarChart3 size={18} />} title="Design your first chart" actions={<Button variant="primary" onClick={() => onEdit({ id: null })}><Plus size={13} /> New chart</Button>}>
-              Nothing is charted until you decide what matters. Pick a topic, choose how to group it, and the chart appears here.
+              Nothing is charted until you decide what matters. Pick a field, choose how to group it, and the chart appears here.
             </Empty>
           ) : (
-            <Empty icon={<Tags size={18} />} title="Charts are built from topics" actions={<Button variant="primary" onClick={onNewTopic}><Plus size={13} /> New topic</Button>}>
-              Create a topic first. Once calls have been analysed, you can design charts from the results.
+            <Empty icon={<Tags size={18} />} title="Charts are built from structured output" actions={<Button variant="primary" onClick={onNewTopic}><Plus size={13} /> Add a field</Button>}>
+              Add a structured output field first. Once calls have been analysed, you can design charts from the results.
             </Empty>
           )}
         </div>
@@ -61,7 +60,7 @@ export function ChartsSection({ sessions, onEdit, onNewTopic }: { sessions: Sess
         <div className="grid two">
           {state.charts.map((saved) => {
             const v = index.versionById.get(index.topicById.get(saved.topicId)?.currentVersionId ?? '')
-            // Charts saved with a view that no longer exists (e.g. "By agent") fall back to a valid one.
+            // Charts saved with an option that no longer exists (e.g. agents) fall back to a valid one.
             const c = v ? normalizeChart(saved, v.type, index) : saved
             return (
               <div key={c.id} className="card">
@@ -69,7 +68,7 @@ export function ChartsSection({ sessions, onEdit, onNewTopic }: { sessions: Sess
                   <div className="grow">
                     <h3>{c.title}</h3>
                     <div className="sub">
-                      {v?.name ?? 'Deleted topic'} · {AGG_LABEL[c.aggregation]} · {DIM_LABEL[c.dimension].toLowerCase()}
+                      {v?.name ?? 'Deleted field'} · {AGG_LABEL[c.aggregation]} · {dimText(c, index)}
                     </div>
                   </div>
                   <div className="row">
@@ -111,7 +110,7 @@ export function ChartsSection({ sessions, onEdit, onNewTopic }: { sessions: Sess
             deleteChart(removing.id)
             toast('Chart deleted.')
           }}
-          body={<p>The chart is removed from this page. Your topics and call data are not affected.</p>}
+          body={<p>The chart is removed from this page. Your structured output fields and call data are not affected.</p>}
         />
       )}
     </section>
@@ -128,11 +127,14 @@ export function ChartEditor({ target, onClose }: { target: NonNullable<ChartEdit
 
   const autoTitle = (c: ChartConfig) => {
     const v = typeOf(c.topicId)
-    return v ? `${v.name} ${DIM_LABEL[c.dimension].toLowerCase()}${c.splitBy === 'agent' ? ', by agent' : ''}` : ''
+    return v ? `${v.name} ${dimText(c, index)}` : ''
   }
 
   const [draft, setDraft] = useState<ChartConfig>(() => {
-    if (existing) return existing
+    if (existing) {
+      const v = typeOf(existing.topicId)
+      return v ? normalizeChart(existing, v.type, index) : existing
+    }
     const base: ChartConfig = { id: uid('cht'), title: '', type: 'pie', topicId: target.topicId ?? topics[0]?.id ?? '', aggregation: 'count', dimension: 'value', splitBy: 'none', xLabel: '', yLabel: '', createdAt: clock, updatedAt: clock }
     const v = typeOf(base.topicId)
     // starting from 'pie' lets the normaliser pick the recommended type for this topic
@@ -150,6 +152,17 @@ export function ChartEditor({ target, onClose }: { target: NonNullable<ChartEdit
   const update = (patch: Partial<ChartConfig>) => {
     let next = { ...draft, ...patch }
     const v = typeOf(next.topicId)
+    // Choices on the axis of another topic: show this topic's answers as the coloured parts.
+    if (patch.dimension === 'topic' && draft.dimension !== 'topic' && v && (v.type === 'enum' || v.type === 'multi_select') && next.splitBy === 'none') {
+      next.splitBy = 'value'
+      next.aggregation = 'percentage'
+    }
+    // A yes/no topic across another topic's answers is best read as a "Yes" rate.
+    if (patch.dimension === 'topic' && draft.dimension !== 'topic' && v?.type === 'boolean' && next.splitBy === 'none') next.aggregation = 'true_rate'
+    if (patch.dimension === 'topic' && draft.dimension !== 'topic' && v) {
+      const checks = checkChartTypes(normalizeChart(next, v.type, index))
+      next.type = ORDER.find((t) => checks[t].recommended) ?? next.type
+    }
     if (v) {
       const fixed = normalizeChart(next, v.type, index)
       if (fixed.type !== next.type) setNote(`Switched to a ${CHART_LABEL[fixed.type].toLowerCase()} chart. ${checkChartTypes(fixed)[next.type].reason || 'The previous type does not fit this data.'}`)
@@ -172,7 +185,8 @@ export function ChartEditor({ target, onClose }: { target: NonNullable<ChartEdit
   }
 
   const topicOptions = existing && !topics.some((t) => t.id === existing.topicId) && index.topicById.get(existing.topicId) ? [index.topicById.get(existing.topicId)!, ...topics] : topics
-  const dims = version ? dimensionsFor(version.type) : []
+  const dimTopics = dimTopicsFor(draft.topicId, index)
+  const dims = version ? dimensionsFor(version.type, dimTopics.length > 0) : []
   const aggs = version ? aggregationsFor(version.type, draft.dimension, draft.splitBy) : []
   const splits = version ? splitsFor(draft, version.type, index) : []
 
@@ -193,7 +207,7 @@ export function ChartEditor({ target, onClose }: { target: NonNullable<ChartEdit
     >
       <div className="builder">
         <div className="stack" style={{ gap: 18 }}>
-          <Field label="1 · Topic" hint={version ? `${TYPE_LABEL[version.type]} · ${version.description}` : 'Choose what this chart is about.'}>
+          <Field label="1 · Field" hint={version ? `${TYPE_LABEL[version.type]} · ${version.description}` : 'Choose which structured output field this chart is about.'}>
             <select className="select" value={draft.topicId} onChange={(e) => update({ topicId: e.target.value })}>
               {topicOptions.map((t) => {
                 const v = index.versionById.get(t.currentVersionId)
@@ -206,8 +220,36 @@ export function ChartEditor({ target, onClose }: { target: NonNullable<ChartEdit
             </select>
           </Field>
 
-          <Field label="2 · Show" hint={draft.dimension === 'value' ? 'One bar or slice per answer.' : draft.dimension === 'time' ? 'One point per day (per week for long ranges).' : 'One group per voice agent.'}>
-            <Segmented<Dimension> value={draft.dimension} onChange={(dimension) => update({ dimension })} options={dims.map((d) => ({ value: d, label: DIM_LABEL[d] }))} />
+          <Field
+            label="2 · Group by"
+            hint={
+              draft.dimension === 'value'
+                ? 'One bar or slice for each of this field’s answers.'
+                : draft.dimension === 'time'
+                  ? 'One point per day (per week for long ranges).'
+                  : 'One bar for each answer of the field you picked — compare this field across them.'
+            }
+          >
+            <select
+              className="select"
+              value={draft.dimension === 'topic' ? `topic:${draft.dimTopicId ?? ''}` : draft.dimension}
+              onChange={(e) => {
+                const v = e.target.value
+                update(v.startsWith('topic:') ? { dimension: 'topic', dimTopicId: v.slice(6) } : { dimension: v as Dimension })
+              }}
+            >
+              {dims.includes('value') && <option value="value">Its own answers</option>}
+              <option value="time">Time</option>
+              {dims.includes('topic') && (
+                <optgroup label="Answers of another field">
+                  {dimTopics.map((t) => (
+                    <option key={t.id} value={`topic:${t.id}`}>
+                      {t.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
           </Field>
 
           <Field label="3 · Measure" hint={AGG_HELP[draft.aggregation]}>
@@ -222,11 +264,24 @@ export function ChartEditor({ target, onClose }: { target: NonNullable<ChartEdit
 
           <Field label="4 · Split by (optional)" hint="Breaks each group into coloured parts — needed for stacked charts.">
             <select className="select" value={draft.splitBy} onChange={(e) => update({ splitBy: e.target.value })}>
-              {splits.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
+              {splits
+                .filter((s) => !s.value.startsWith('topic:'))
+                .map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label}
+                  </option>
+                ))}
+              {splits.some((s) => s.value.startsWith('topic:')) && (
+                <optgroup label="Answers of another field">
+                  {splits
+                    .filter((s) => s.value.startsWith('topic:'))
+                    .map((s) => (
+                      <option key={s.value} value={s.value}>
+                        {s.label}
+                      </option>
+                    ))}
+                </optgroup>
+              )}
             </select>
           </Field>
 
@@ -297,12 +352,6 @@ export function ChartEditor({ target, onClose }: { target: NonNullable<ChartEdit
             <div className="card-body">
               <ChartView config={draft} sessions={sessions} height={340} />
             </div>
-          </div>
-          <div>
-            <div className="mono faint" style={{ marginBottom: 6 }}>
-              Preview filters
-            </div>
-            <FilterBar />
           </div>
         </div>
       </div>

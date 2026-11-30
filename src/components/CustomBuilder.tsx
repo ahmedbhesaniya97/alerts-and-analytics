@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { Pencil, Plus, Trash2, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Link2, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { SEVERITIES, SEV_LABEL, SEV_RANK, type Severity } from '../lib/alerts'
 import {
   COND_LABEL,
@@ -8,6 +9,8 @@ import {
   OPS_FOR,
   defaultValue,
   enumOptions,
+  isLinkable,
+  linkedDefinition,
   makeCondition,
   makeField,
   makeGroup,
@@ -20,6 +23,7 @@ import {
   type OutputField,
   type SeverityRule,
 } from '../lib/customAlerts'
+import { useStore } from '../lib/store'
 import { SeverityBadge } from './AlertParts'
 import { Button, Segmented } from './ui'
 
@@ -31,8 +35,48 @@ interface Props {
 
 /** Structured output fields, shown inside the Conditions panel when Custom is selected. One row per field; click to edit. */
 export function OutputFields({ spec, onChange, errors }: Props) {
+  const { index } = useStore()
   const [editing, setEditing] = useState<string | null>(null)
   const [showSchema, setShowSchema] = useState(false)
+
+  // Workspace fields this alert can still add (not already in it, by link or by key).
+  const usedKeys = new Set(spec.fields.map((f) => f.key))
+  const linkable = index.liveTopics.flatMap((t) => {
+    const v = index.versionById.get(t.currentVersionId)
+    return v && isLinkable(v) && !spec.fields.some((f) => f.sourceTopicId === t.id) && !usedKeys.has(v.key) ? [{ id: t.id, v }] : []
+  })
+  const addLinked = (topicId: string) => {
+    const v = index.versionById.get(index.topicById.get(topicId)?.currentVersionId ?? '')
+    if (!v) return
+    // Replace an untouched blank field instead of leaving it behind.
+    const blank = spec.fields.length === 1 && !spec.fields[0].key && !spec.fields[0].description ? spec.fields[0] : null
+    const f = makeField('', 'boolean', '', { ...linkedDefinition(v), sourceTopicId: topicId })
+    const fields = blank ? [f] : [...spec.fields, f]
+    const rules = blank ? spec.rules.map((r) => ({ ...r, groups: r.groups.map((g) => ({ ...g, conditions: g.conditions.map((c) => (c.fieldId === blank.id ? makeCondition(f) : c)) })) })) : spec.rules
+    onChange({ ...spec, fields, rules })
+  }
+
+  // Keep linked fields in step with Structured output (options, range and description can change there).
+  useEffect(() => {
+    let changed = false
+    const fields = spec.fields.map((f) => {
+      if (!f.sourceTopicId) return f
+      const v = index.versionById.get(index.topicById.get(f.sourceTopicId)?.currentVersionId ?? '')
+      if (!v || !isLinkable(v)) return f
+      const def = linkedDefinition(v)
+      if ((Object.keys(def) as (keyof typeof def)[]).every((k) => f[k] === def[k])) return f
+      changed = true
+      return { ...f, ...def }
+    })
+    if (!changed) return
+    const rules = spec.rules.map((r) => ({ ...r, groups: r.groups.map((g) => ({ ...g, conditions: g.conditions.map((c) => {
+      const f = fields.find((x) => x.id === c.fieldId)
+      return f?.sourceTopicId ? fixCondition(c, f) : c
+    }) })) }))
+    onChange({ ...spec, fields, rules })
+    // Only when the workspace definitions change, not on every edit to this alert.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [index])
   const setField = (id: string, p: Partial<OutputField>) => {
     const fields = spec.fields.map((f) => (f.id === id ? { ...f, ...p } : f))
     // If the type or options changed, keep conditions on this field valid.
@@ -51,7 +95,7 @@ export function OutputFields({ spec, onChange, errors }: Props) {
       <div className="spread" style={{ alignItems: 'flex-start', marginBottom: 12 }}>
         <div>
           <div style={{ fontWeight: 600 }}>Structured output</div>
-          <div className="small muted">The fields returned for every call.</div>
+          <div className="small muted">The fields returned for every call. Add them from your workspace’s <Link to="/structured-output" className="link">Structured output</Link>, or define fields just for this alert.</div>
         </div>
         <select
           className="select sm"
@@ -76,6 +120,9 @@ export function OutputFields({ spec, onChange, errors }: Props) {
         {spec.fields.map((f) => {
           const err = errors[`field_${f.id}`]
           if (editing === f.id) {
+            if (f.sourceTopicId) {
+              return <LinkedField key={f.id} f={f} deleted={!!index.topicById.get(f.sourceTopicId)?.deletedAt} canRemove={spec.fields.length > 1} onDone={() => setEditing(null)} onRemove={() => { onChange({ ...spec, fields: spec.fields.filter((x) => x.id !== f.id) }); setEditing(null) }} />
+            }
             return <FieldEditor key={f.id} f={f} canRemove={spec.fields.length > 1} onChange={(p) => setField(f.id, p)} onDone={() => setEditing(null)} onRemove={() => { onChange({ ...spec, fields: spec.fields.filter((x) => x.id !== f.id) }); setEditing(null) }} />
           }
           return (
@@ -83,6 +130,11 @@ export function OutputFields({ spec, onChange, errors }: Props) {
               <span className="cx-item-top">
                 <code className="cx-name">{f.key || <span className="faint">unnamed</span>}</code>
                 <span className="cx-type">{FIELD_TYPE_LABEL[f.type]}</span>
+                {f.sourceTopicId && (
+                  <span className="cx-type" title="From Structured output" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                    <Link2 size={11} /> Workspace
+                  </span>
+                )}
                 <span className="cx-vals">{valuesText(f)}</span>
                 <Pencil size={13} className="cx-edit" />
               </span>
@@ -94,9 +146,28 @@ export function OutputFields({ spec, onChange, errors }: Props) {
       {errors.fields && <div className="small" style={{ color: 'var(--bad)', marginTop: 6 }}>{errors.fields}</div>}
 
       <div className="row" style={{ marginTop: 10, justifyContent: 'space-between' }}>
-        <Button variant="ghost" onClick={add}>
-          <Plus size={13} /> Add field
-        </Button>
+        <div className="row" style={{ gap: 6 }}>
+          <Button variant="ghost" onClick={add}>
+            <Plus size={13} /> Add field
+          </Button>
+          {linkable.length > 0 && (
+            <select
+              className="select sm"
+              value=""
+              aria-label="Add a field from Structured output"
+              onChange={(e) => {
+                if (e.target.value) addLinked(e.target.value)
+              }}
+            >
+              <option value="">Add from Structured output…</option>
+              {linkable.map(({ id, v }) => (
+                <option key={id} value={id}>
+                  {v.name} ({v.key})
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
         <button type="button" className="link small" onClick={() => setShowSchema((v) => !v)}>
           {showSchema ? 'Hide' : 'View'} JSON schema
         </button>
@@ -111,6 +182,41 @@ function valuesText(f: OutputField): string {
   if (f.type === 'number') return f.min !== '' && f.max !== '' ? `${f.min} – ${f.max}` : 'any number'
   if (f.type === 'enum') return enumOptions(f).join(' · ') || 'no options yet'
   return 'free text'
+}
+
+/** A field that comes from Structured output: shown read-only, edited on that page. */
+function LinkedField({ f, deleted, canRemove, onDone, onRemove }: { f: OutputField; deleted: boolean; canRemove: boolean; onDone: () => void; onRemove: () => void }) {
+  return (
+    <div className="cx-editor">
+      <div className="cx-erow">
+        <span className="cx-label">Name</span>
+        <code className="cx-name">{f.key}</code>
+      </div>
+      <div className="cx-erow">
+        <span className="cx-label">Type</span>
+        <span className="small">{FIELD_TYPE_LABEL[f.type]} · {valuesText(f)}</span>
+      </div>
+      {f.description && (
+        <div className="cx-erow">
+          <span className="cx-label">Description</span>
+          <span className="small muted">{f.description}</span>
+        </div>
+      )}
+      <div className="small muted">
+        {deleted ? 'This field was deleted from Structured output. The alert keeps its last definition.' : <>This field comes from your workspace. Edit it in <Link to="/structured-output" className="link">Structured output</Link> — this alert picks up the change.</>}
+      </div>
+      <div className="row" style={{ justifyContent: 'space-between', marginTop: 4 }}>
+        {canRemove ? (
+          <Button variant="ghost" danger onClick={onRemove}>
+            <Trash2 size={12} /> Remove
+          </Button>
+        ) : (
+          <span />
+        )}
+        <Button variant="primary" onClick={onDone}>Done</Button>
+      </div>
+    </div>
+  )
 }
 
 function FieldEditor({ f, canRemove, onChange, onDone, onRemove }: { f: OutputField; canRemove: boolean; onChange: (p: Partial<OutputField>) => void; onDone: () => void; onRemove: () => void }) {

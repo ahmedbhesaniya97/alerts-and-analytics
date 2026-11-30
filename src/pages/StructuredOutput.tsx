@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { AlignLeft, BarChart3, CheckSquare, Hash, List, Pencil, Plus, Tags, ToggleLeft, Trash2, X } from 'lucide-react'
-import { Badge, Button, Callout, Confirm, Drawer, Empty, Field, Segmented, Toggle } from './ui'
+import { Badge, Button, Callout, Confirm, Drawer, Empty, Field, Segmented, Toggle } from '../components/ui'
 import { TYPE_LABEL, TYPE_TECH, fmtDateTime, fmtDateYear } from '../lib/analytics'
 import { useStore } from '../lib/store'
 import type { Topic, TopicConfig, TopicType, TopicVersion } from '../types'
@@ -33,10 +34,10 @@ const slug = (s: string) =>
 
 function validate(cfg: TopicConfig, takenKeys: Set<string>) {
   const e: Partial<Record<'name' | 'key' | 'description' | 'options' | 'range', string>> = {}
-  if (!cfg.name.trim()) e.name = 'Give the topic a name.'
+  if (!cfg.name.trim()) e.name = 'Give the field a name.'
   if (!cfg.key) e.key = 'A key is required.'
   else if (!/^[a-z][a-z0-9_]*$/.test(cfg.key)) e.key = 'Use lowercase letters, numbers and underscores, starting with a letter.'
-  else if (takenKeys.has(cfg.key)) e.key = 'Another topic already uses this key.'
+  else if (takenKeys.has(cfg.key)) e.key = 'Another field already uses this key.'
   if (cfg.description.trim().length < 10) e.description = 'Describe what the AI should look for (at least 10 characters).'
   if (cfg.type === 'enum' || cfg.type === 'multi_select') {
     const opts = cfg.options.map((o) => o.trim())
@@ -62,40 +63,100 @@ function describeChange(prev: TopicVersion, next: TopicConfig): string {
   return notes.join(' · ')
 }
 
-export type TopicEditorTarget = Topic | 'new' | null
+type EditorTarget = Topic | 'new' | null
 
-/** Topic list + editor. Lives inside the Analytics page. */
-export function TopicsSection({ editing, setEditing, onChart }: { editing: TopicEditorTarget; setEditing: (t: TopicEditorTarget) => void; onChart: (topicId: string) => void }) {
+/** A blank input means "no minimum"; anything else must be a whole number of 1 or more. */
+const parseMin = (s: string): number | null | 'invalid' => {
+  if (s.trim() === '') return null
+  const n = Number(s)
+  return Number.isInteger(n) && n >= 1 ? n : 'invalid'
+}
+
+/** Workspace-wide run conditions: every field runs only on conversations that meet them. */
+function RunConditionsCard() {
+  const { state, setRunConditions, toast } = useStore()
+  const saved = state.runConditions ?? { minMessages: null, minDurationSec: null }
+  const [msgs, setMsgs] = useState(saved.minMessages?.toString() ?? '')
+  const [secs, setSecs] = useState(saved.minDurationSec?.toString() ?? '')
+  const m = parseMin(msgs)
+  const d = parseMin(secs)
+  const dirty = m !== saved.minMessages || d !== saved.minDurationSec
+  const valid = m !== 'invalid' && d !== 'invalid'
+
+  return (
+    <div className="card" style={{ marginBottom: 20 }}>
+      <div className="card-head">
+        <div>
+          <h3>Run conditions</h3>
+          <div className="sub">Apply to every field below. Conversations that don’t meet them are not analysed.</div>
+        </div>
+        <Button
+          variant="primary"
+          disabled={!dirty || !valid}
+          onClick={() => {
+            if (m === 'invalid' || d === 'invalid') return
+            setRunConditions({ minMessages: m, minDurationSec: d })
+            toast('Run conditions saved. They apply to conversations that end from now on.')
+          }}
+        >
+          Save
+        </Button>
+      </div>
+      <div className="card-body grid two" style={{ gap: 16, alignItems: 'start' }}>
+        <Field label="Minimum messages" error={m === 'invalid' ? 'Use a whole number of 1 or more, or leave it blank.' : null} hint="Optional. Runs only when the call has at least this many messages, counting each thing the caller and agent both say.">
+          <input className={`input ${m === 'invalid' ? 'invalid' : ''}`} type="number" min={1} step={1} placeholder="No minimum" value={msgs} onChange={(e) => setMsgs(e.target.value)} />
+        </Field>
+        <Field label="Minimum call duration (seconds)" error={d === 'invalid' ? 'Use a whole number of seconds (1 or more), or leave it blank.' : null} hint="Optional. Runs only when the call lasted at least this many seconds. Doesn’t apply to chat conversations.">
+          <input className={`input ${d === 'invalid' ? 'invalid' : ''}`} type="number" min={1} step={1} placeholder="No minimum" value={secs} onChange={(e) => setSecs(e.target.value)} />
+        </Field>
+      </div>
+    </div>
+  )
+}
+
+/** Structured output: the fields the AI fills in after every conversation. Used by Analytics and custom alerts. */
+export default function StructuredOutput() {
   const { state, index, setTopicEnabled, deleteTopic, toast } = useStore()
+  const nav = useNavigate()
+  const [params, setParams] = useSearchParams()
+  const [editing, setEditing] = useState<EditorTarget>(null)
   const [tab, setTab] = useState<'active' | 'deleted'>('active')
   const [removing, setRemoving] = useState<Topic | null>(null)
+
+  // Other pages link here with ?new=1 to open the editor straight away.
+  useEffect(() => {
+    if (params.get('new') === '1') {
+      setEditing('new')
+      setParams({}, { replace: true })
+    }
+  }, [params, setParams])
 
   const live = index.liveTopics
   const deleted = state.topics.filter((t) => t.deletedAt)
   const rows = tab === 'active' ? live : deleted
 
   return (
-    <section id="topics">
-      <div className="spread" style={{ marginTop: 34, marginBottom: 12 }}>
+    <>
+      <div className="page-head">
         <div>
-          <h2 className="section-title" style={{ margin: 0 }}>
-            Topics
-          </h2>
-          <div className="section-sub" style={{ margin: '4px 0 0' }}>
-            A topic is one thing you want to know about every call. After a call ends, the AI fills in each topic that is switched on.
-          </div>
+          <h1>Structured output</h1>
+          <p>The fields the AI fills in after every conversation. Use them in Analytics charts and in custom alerts.</p>
         </div>
-        <Button variant="primary" onClick={() => setEditing('new')}>
-          <Plus size={13} /> New topic
-        </Button>
+        <div className="row">
+          <Button variant="primary" onClick={() => setEditing('new')}>
+            <Plus size={13} /> New field
+          </Button>
+        </div>
       </div>
+
+      <RunConditionsCard />
 
       <div className="filters">
         <Segmented
           value={tab}
           onChange={setTab}
           options={[
-            { value: 'active', label: `Topics · ${live.length}` },
+            { value: 'active', label: `Fields · ${live.length}` },
             { value: 'deleted', label: `Deleted · ${deleted.length}` },
           ]}
         />
@@ -104,12 +165,12 @@ export function TopicsSection({ editing, setEditing, onChart }: { editing: Topic
       <div className="card">
         {rows.length === 0 ? (
           tab === 'active' ? (
-            <Empty icon={<Tags size={18} />} title="Create your first topic" actions={<Button variant="primary" onClick={() => setEditing('new')}><Plus size={13} /> New topic</Button>}>
+            <Empty icon={<Tags size={18} />} title="Add your first field" actions={<Button variant="primary" onClick={() => setEditing('new')}><Plus size={13} /> New field</Button>}>
               Start with a simple yes-or-no question, like “Did the caller get what they needed?”. You can add more at any time.
             </Empty>
           ) : (
             <Empty icon={<Trash2 size={18} />} title="Nothing deleted">
-              Deleted topics stay here with everything they already captured, so your history is never lost.
+              Deleted fields stay here with everything they already captured, so your history is never lost.
             </Empty>
           )
         ) : (
@@ -117,7 +178,7 @@ export function TopicsSection({ editing, setEditing, onChart }: { editing: Topic
             <table className="table">
               <thead>
                 <tr>
-                  <th>Topic</th>
+                  <th>Field</th>
                   <th>Type</th>
                   <th className="hide-sm">Version</th>
                   <th className="hide-sm">{tab === 'active' ? 'Applies to calls' : 'Deleted'}</th>
@@ -166,16 +227,16 @@ export function TopicsSection({ editing, setEditing, onChart }: { editing: Topic
                       )}
                       <td className="right">
                         <div className="row" style={{ justifyContent: 'flex-end' }}>
-                          <Button variant="ghost" icon aria-label={tab === 'active' ? 'Edit topic' : 'View topic'} title={tab === 'active' ? 'Edit' : 'View history'} onClick={() => setEditing(t)}>
+                          <Button variant="ghost" icon aria-label={tab === 'active' ? 'Edit field' : 'View field'} title={tab === 'active' ? 'Edit' : 'View history'} onClick={() => setEditing(t)}>
                             <Pencil size={13} />
                           </Button>
                           {tab === 'active' && (
-                            <Button variant="ghost" icon aria-label="Create a chart from this topic" title="Create a chart from this topic" onClick={() => onChart(t.id)}>
+                            <Button variant="ghost" icon aria-label="Chart this field in Analytics" title="Chart this field in Analytics" onClick={() => nav(`/analytics?chart=${t.id}`)}>
                               <BarChart3 size={13} />
                             </Button>
                           )}
                           {tab === 'active' && (
-                            <Button variant="ghost" icon danger aria-label="Delete topic" title="Delete" onClick={() => setRemoving(t)}>
+                            <Button variant="ghost" icon danger aria-label="Delete field" title="Delete" onClick={() => setRemoving(t)}>
                               <Trash2 size={13} />
                             </Button>
                           )}
@@ -192,7 +253,7 @@ export function TopicsSection({ editing, setEditing, onChart }: { editing: Topic
 
       <div style={{ marginTop: 14 }}>
         <Callout>
-          <b>How topics apply.</b> A topic is extracted once, right after a call ends. New or re-enabled topics only apply to calls that end afterwards — earlier calls are never re-analysed. Editing a topic creates a new version; results already captured keep the version they were made with.
+          <b>How fields apply.</b> Each field is filled in once, right after a conversation ends, if the conversation meets the run conditions above. New or re-enabled fields only apply to conversations that end afterwards — earlier ones are never re-analysed. Editing a field creates a new version; results already captured keep the version they were made with.
         </Callout>
       </div>
 
@@ -201,15 +262,15 @@ export function TopicsSection({ editing, setEditing, onChart }: { editing: Topic
         <Confirm
           danger
           title={`Delete “${index.versionById.get(removing.currentVersionId)?.name}”?`}
-          confirmLabel="Delete topic"
+          confirmLabel="Delete field"
           onClose={() => setRemoving(null)}
           onConfirm={() => {
             deleteTopic(removing.id)
-            toast('Topic deleted. Its past results are kept under “Deleted”.')
+            toast('Field deleted. Its past results are kept under “Deleted”.')
           }}
           body={
             <>
-              <p>The AI will stop extracting this topic from new calls.</p>
+              <p>The AI will stop filling in this field for new calls.</p>
               <p>
                 The <b>{(index.resultsByTopic.get(removing.id)?.length ?? 0).toLocaleString()} results</b> already captured are kept. You can still see them on each call and in saved charts.
               </p>
@@ -217,7 +278,7 @@ export function TopicsSection({ editing, setEditing, onChart }: { editing: Topic
           }
         />
       )}
-    </section>
+    </>
   )
 }
 
@@ -276,7 +337,7 @@ function TopicDrawer({ topic, onClose }: { topic: Topic | null; onClose: () => v
       toast(`Saved as version ${current.version + 1}. It applies to calls that end from now on.`)
     } else {
       createTopic(clean)
-      toast(`“${clean.name}” is on. It applies to calls that end from now on.`)
+      toast(`“${clean.name}” is on. It’s filled in with mock values for the demo calls.`)
     }
     onClose()
   }
@@ -294,8 +355,8 @@ function TopicDrawer({ topic, onClose }: { topic: Topic | null; onClose: () => v
   return (
     <Drawer
       wide
-      title={readOnly ? `${current?.name} · deleted` : topic ? `Edit “${current?.name}”` : 'New topic'}
-      subtitle={readOnly ? 'This topic no longer runs. Its configuration history is shown for reference.' : topic ? 'Saving creates a new version. Calls already analysed keep their original results.' : 'Describe one thing you want to learn from every call.'}
+      title={readOnly ? `${current?.name} · deleted` : topic ? `Edit “${current?.name}”` : 'New field'}
+      subtitle={readOnly ? 'This field no longer runs. Its configuration history is shown for reference.' : topic ? 'Saving creates a new version. Calls already analysed keep their original results.' : 'Describe one thing you want to learn from every call.'}
       onClose={onClose}
       footer={
         readOnly ? (
@@ -305,7 +366,7 @@ function TopicDrawer({ topic, onClose }: { topic: Topic | null; onClose: () => v
             {submitted && !valid && <span className="small grow" style={{ color: 'var(--bad)' }}>{Object.keys(errors).length} field{Object.keys(errors).length > 1 ? 's need' : ' needs'} attention</span>}
             <Button onClick={onClose}>Cancel</Button>
             <Button variant="primary" onClick={save}>
-              {topic ? `Save as version ${(current?.version ?? 0) + 1}` : 'Create topic'}
+              {topic ? `Save as version ${(current?.version ?? 0) + 1}` : 'Create field'}
             </Button>
           </>
         )
@@ -343,7 +404,7 @@ function TopicDrawer({ topic, onClose }: { topic: Topic | null; onClose: () => v
               onChange={(e) => set(keyTouched ? { name: e.target.value } : { name: e.target.value, key: slug(e.target.value) })}
             />
           </Field>
-          <Field label="Key" error={show('key')} hint={topic ? 'The key is fixed once a topic exists, so exports and integrations keep working.' : 'A short ID for exports and integrations. Filled in for you.'}>
+          <Field label="Key" error={show('key')} hint={topic ? 'The key is fixed once a field exists, so exports and integrations keep working.' : 'A short ID for exports and integrations. Filled in for you.'}>
             <input
               className={`input code ${show('key') ? 'invalid' : ''}`}
               value={cfg.key}
@@ -360,7 +421,7 @@ function TopicDrawer({ topic, onClose }: { topic: Topic | null; onClose: () => v
           </Field>
 
           <div className="field">
-            <span className="field-label">Answer type</span>
+            <span className="field-label">Type</span>
             <div className="tiles">
               {TYPES.map(({ type, icon: Icon, help }) => (
                 <button key={type} type="button" className={`tile ${cfg.type === type ? 'on' : ''}`} disabled={!!topic && cfg.type !== type} onClick={() => set({ type })}>
@@ -371,7 +432,7 @@ function TopicDrawer({ topic, onClose }: { topic: Topic | null; onClose: () => v
                 </button>
               ))}
             </div>
-            {topic && <span className="hint">The answer type can’t change after creation — past results would stop making sense. Create a new topic instead.</span>}
+            {topic && <span className="hint">The answer type can’t change after creation — past results would stop making sense. Create a new field instead.</span>}
           </div>
 
           {hasOptions && (
@@ -421,7 +482,7 @@ function TopicDrawer({ topic, onClose }: { topic: Topic | null; onClose: () => v
           <div className="mono faint">Preview</div>
           <div className="card" style={{ padding: 16 }}>
             <div className="spread">
-              <span style={{ fontWeight: 600, fontSize: 15 }}>{cfg.name || 'Untitled topic'}</span>
+              <span style={{ fontWeight: 600, fontSize: 15 }}>{cfg.name || 'Untitled field'}</span>
               <Badge>{TYPE_LABEL[cfg.type]}</Badge>
             </div>
             <p className="small muted" style={{ margin: '4px 0 12px' }}>
@@ -444,7 +505,7 @@ function TopicDrawer({ topic, onClose }: { topic: Topic | null; onClose: () => v
             </div>
             <pre className="code">{JSON.stringify(definition, null, 2)}</pre>
           </div>
-          {!readOnly && <Callout>{topic ? 'Changes apply to calls that end after you save. Earlier results stay exactly as they were.' : 'This topic switches on as soon as you create it and applies to calls that end from then on. Past calls are not re-analysed.'}</Callout>}
+          {!readOnly && <Callout>{topic ? 'Changes apply to calls that end after you save. Earlier results stay exactly as they were.' : 'This field switches on as soon as you create it. In this demo it’s filled in with mock values for the existing calls so your charts have data.'}</Callout>}
 
           {versions.length > 0 && (
             <div>

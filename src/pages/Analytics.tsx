@@ -1,16 +1,26 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ChartEditor, ChartsSection, type ChartEditorTarget } from '../components/ChartsSection'
 import { FilterBar } from '../components/Shared'
-import { TopicsSection, type TopicEditorTarget } from '../components/TopicsSection'
 import { Callout } from '../components/ui'
 import { PALETTE, filterSessions, pct, rangeLabel, sessionStatus } from '../lib/analytics'
 import { useStore } from '../lib/store'
 
-/** One page: overview numbers, the charts the user designed, and the topics they are built from. */
+/** Overview numbers and the charts the user designed from their structured output fields. */
 export default function Analytics() {
   const { state, index, clock, setDrill } = useStore()
-  const [topicEditor, setTopicEditor] = useState<TopicEditorTarget>(null)
+  const nav = useNavigate()
+  const [params, setParams] = useSearchParams()
   const [chartEditor, setChartEditor] = useState<ChartEditorTarget>(null)
+
+  // The Structured output page links here with ?chart=<fieldId> to start a chart from that field.
+  useEffect(() => {
+    const topicId = params.get('chart')
+    if (topicId) {
+      setChartEditor({ id: null, topicId })
+      setParams({}, { replace: true })
+    }
+  }, [params, setParams])
   const sessions = useMemo(() => filterSessions(state, index, clock), [state, index, clock])
 
   const overview = useMemo(() => {
@@ -46,7 +56,7 @@ export default function Analytics() {
       <div className="page-head">
         <div>
           <h1>Analytics</h1>
-          <p>Decide what to learn from every call, then design the charts that show it. Click any number or chart value to see the calls behind it.</p>
+          <p>Charts built from your structured output fields. Click any number or chart value to see the calls behind it.</p>
         </div>
       </div>
 
@@ -63,12 +73,12 @@ export default function Analytics() {
             foot={`${overview.analysed.length} of ${sessions.length} calls`}
             bar={pct(overview.analysed.length, sessions.length)}
             color={PALETTE[5]}
-            onClick={() => setDrill({ title: 'Calls analysed', subtitle: 'At least one topic extracted', sessionIds: overview.analysed })}
+            onClick={() => setDrill({ title: 'Calls analysed', subtitle: 'At least one field filled in', sessionIds: overview.analysed })}
           />
           <Metric
             label="Extraction success"
             value={overview.finished ? `${pct(overview.ok, overview.finished)}%` : '—'}
-            foot={`${overview.ok.toLocaleString()} of ${overview.finished.toLocaleString()} topic values`}
+            foot={`${overview.ok.toLocaleString()} of ${overview.finished.toLocaleString()} field values`}
             bar={overview.finished ? pct(overview.ok, overview.finished) : 0}
             color="#1d3a8a"
             onClick={() => setDrill({ title: 'Calls analysed', sessionIds: overview.analysed })}
@@ -78,14 +88,13 @@ export default function Analytics() {
             label="Needs attention"
             value={overview.attention.length.toLocaleString()}
             foot={`Failed or invalid · ${overview.noTranscript.length} without transcript`}
-            onClick={() => setDrill({ title: 'Needs attention', subtitle: 'A topic failed or returned an invalid value', sessionIds: overview.attention })}
+            onClick={() => setDrill({ title: 'Needs attention', subtitle: 'A field failed or returned an invalid value', sessionIds: overview.attention })}
           />
         </div>
       )}
 
 
-      <ChartsSection sessions={sessions} onEdit={setChartEditor} onNewTopic={() => setTopicEditor('new')} />
-      <TopicsSection editing={topicEditor} setEditing={setTopicEditor} onChart={(topicId) => setChartEditor({ id: null, topicId })} />
+      <ChartsSection sessions={sessions} onEdit={setChartEditor} onNewTopic={() => nav('/structured-output?new=1')} />
 
       {chartEditor && <ChartEditor key={chartEditor.id ?? `new-${chartEditor.topicId ?? ''}`} target={chartEditor} onClose={() => setChartEditor(null)} />}
     </>

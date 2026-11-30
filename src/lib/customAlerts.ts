@@ -1,5 +1,6 @@
 import type { Severity } from './alerts'
 import type { Rng } from './mock'
+import type { TopicVersion } from '../types'
 
 /* ════════════════════════════ model ════════════════════════════ */
 
@@ -14,6 +15,8 @@ export interface OutputField {
   max: string
   /** Enum options, comma-separated as typed. */
   options: string
+  /** Set when the field comes from the workspace's Structured output; its definition is kept in sync from there. */
+  sourceTopicId?: string
 }
 export type CondOp = 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'contains' | 'not_contains'
 export interface Condition {
@@ -62,6 +65,21 @@ const cid = (p: string) => `${p}_${Math.random().toString(36).slice(2, 9)}`
 
 export function makeField(key: string, type: FieldType, description: string, extra: Partial<OutputField> = {}): OutputField {
   return { id: cid('fld'), key, type, description, min: type === 'number' ? '1' : '', max: type === 'number' ? '5' : '', options: '', ...extra }
+}
+/** Structured output types an alert can use. Multiple choice isn't supported by alert conditions. */
+export function isLinkable(v: TopicVersion): boolean {
+  return v.type === 'boolean' || v.type === 'enum' || v.type === 'number' || v.type === 'text'
+}
+/** An alert field's definition, taken from a structured output field. */
+export function linkedDefinition(v: TopicVersion): Pick<OutputField, 'key' | 'type' | 'description' | 'min' | 'max' | 'options'> {
+  return {
+    key: v.key,
+    type: v.type as FieldType,
+    description: v.description,
+    min: v.type === 'number' && v.min !== null ? String(v.min) : '',
+    max: v.type === 'number' && v.max !== null ? String(v.max) : '',
+    options: v.type === 'enum' ? v.options.join(', ') : '',
+  }
 }
 export function makeCondition(field: OutputField | undefined): Condition {
   return { id: cid('cnd'), fieldId: field?.id ?? '', op: field ? OPS_FOR[field.type][0] : 'eq', value: field ? defaultValue(field) : '' }
@@ -186,7 +204,10 @@ export function validateCustom(spec: CustomSpec | null | undefined): Record<stri
     if (f.type === 'number') {
       const lo = Number(f.min)
       const hi = Number(f.max)
-      if (f.min.trim() === '' || f.max.trim() === '' || Number.isNaN(lo) || Number.isNaN(hi)) e[`field_${f.id}`] ??= 'Set a numeric range, like 1 to 5.'
+      // Structured output numbers may have an open range; alert-only fields need one so the mock evaluator can pick values.
+      if (f.sourceTopicId && (f.min.trim() === '' || f.max.trim() === '')) {
+        /* open range is fine */
+      } else if (f.min.trim() === '' || f.max.trim() === '' || Number.isNaN(lo) || Number.isNaN(hi)) e[`field_${f.id}`] ??= 'Set a numeric range, like 1 to 5.'
       else if (lo >= hi) e[`field_${f.id}`] ??= 'Minimum must be below maximum.'
     }
     if (f.type === 'enum' && enumOptions(f).length < 2) e[`field_${f.id}`] ??= 'List at least two options, separated by commas.'

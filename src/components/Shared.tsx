@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, FileX2, PhoneOff, RotateCw, X } from 'lucide-react'
 import type { Filters, Session, SessionStatus } from '../types'
 import { STATUS_LABEL, TYPE_LABEL, fmtDateTime, fmtDuration, fmtValue, sessionStatus } from '../lib/analytics'
-import { isEligible } from '../lib/extraction'
+import { isEligible, skipReason } from '../lib/extraction'
 import { DEFAULT_FILTERS } from '../lib/seed'
 import { useStore } from '../lib/store'
 import { Badge, Button, Callout, Confidence, Drawer, Empty, Field, Modal, ResultBadge, Segmented, SessionBadge } from './ui'
@@ -75,7 +75,7 @@ export function SessionTable({ sessions, pageSize = 20 }: { sessions: Session[];
               <th>Ended</th>
               <th className="hide-sm">Length</th>
               <th>Extraction</th>
-              <th className="hide-sm">Topics captured</th>
+              <th className="hide-sm">Fields captured</th>
               <th />
             </tr>
           </thead>
@@ -148,7 +148,7 @@ export function DrillDrawer() {
 
 // ───────────── single session ─────────────
 export function SessionDrawer() {
-  const { openSessionId, openSession, index, retryResults, toast } = useStore()
+  const { state, openSessionId, openSession, index, retryResults, toast } = useStore()
   const [focus, setFocus] = useState<string | null>(null)
   const transcriptRef = useRef<HTMLDivElement>(null)
   const session = openSessionId ? index.sessionById.get(openSessionId) : undefined
@@ -165,6 +165,8 @@ export function SessionDrawer() {
   const focused = results.find((r) => r.id === focus)
   const hl = new Set((focused ? focused.evidence : results.flatMap((r) => r.evidence)).map((e) => e.turnIndex))
   const notApplied = index.liveTopics.filter((t) => !isEligible(t, session) && !results.some((r) => r.topicId === t.id))
+  // Only meaningful when nothing ran: the conditions may have changed since the call ended.
+  const skipped = results.length === 0 ? skipReason(state.runConditions, session) : null
   const retryable = results.filter((r) => r.status === 'failed' || r.status === 'invalid')
 
   return (
@@ -206,7 +208,7 @@ export function SessionDrawer() {
               <Button
                 onClick={() => {
                   retryResults(retryable.map((r) => r.id))
-                  toast(`Retrying ${retryable.length} topics…`, 'info')
+                  toast(`Retrying ${retryable.length} fields…`, 'info')
                 }}
               >
                 <RotateCw size={12} /> Retry all
@@ -216,7 +218,9 @@ export function SessionDrawer() {
 
           {results.length === 0 ? (
             <Callout>
-              No topics were active when this call ended, so nothing was extracted. Topics are never applied to earlier calls.
+              {skipped
+                ? `Structured output didn’t run on this call because ${skipped}, below the workspace run conditions.`
+                : 'No structured output fields were active when this call ended, so nothing was extracted. Fields are never applied to earlier calls.'}
             </Callout>
           ) : (
             <div className="stack" style={{ gap: 8 }}>
@@ -231,11 +235,11 @@ export function SessionDrawer() {
                     <div className="spread">
                       <div className="row wrap">
                         <span style={{ fontWeight: 550 }}>{v.name}</span>
-                        <Badge tone="outline" title={`Extracted with version ${v.version} of this topic's configuration`}>
+                        <Badge tone="outline" title={`Extracted with version ${v.version} of this field's configuration`}>
                           v{v.version}
                         </Badge>
                         {latest && latest.version !== v.version && !topic?.deletedAt && <span className="small faint">older configuration · current is v{latest.version}</span>}
-                        {topic?.deletedAt && <Badge>Topic deleted</Badge>}
+                        {topic?.deletedAt && <Badge>Field deleted</Badge>}
                       </div>
                       <div className="row">
                         <Confidence value={r.confidence} />
@@ -295,6 +299,7 @@ export function SessionDrawer() {
               Not applied to this call: {notApplied.map((t) => index.versionById.get(t.currentVersionId)?.name).join(', ')} — {notApplied.length === 1 ? 'it was' : 'they were'} not active when the call ended.
             </div>
           )}
+
         </section>
 
         <section>
@@ -343,7 +348,7 @@ export function SimulateModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal
       title="Simulate finished calls"
-      subtitle="Stands in for real traffic. Each call ends, then the AI extracts every active topic from its transcript."
+      subtitle="Stands in for real traffic. Each call ends, then the AI fills in every active structured output field from its transcript."
       onClose={onClose}
       footer={
         <>
@@ -387,10 +392,10 @@ export function SimulateModal({ onClose }: { onClose: () => void }) {
         </Field>
         {active.length ? (
           <Callout>
-            <b>{active.length} active topic{active.length === 1 ? '' : 's'}</b> will be extracted from each call: {active.map((t) => index.versionById.get(t.currentVersionId)?.name).join(', ')}.
+            <b>{active.length} active field{active.length === 1 ? '' : 's'}</b> will be filled in for each call: {active.map((t) => index.versionById.get(t.currentVersionId)?.name).join(', ')}.
           </Callout>
         ) : (
-          <Callout tone="warn">No topics are switched on, so these calls will be recorded but nothing will be extracted. Create a topic first to see analytics.</Callout>
+          <Callout tone="warn">No structured output fields are switched on, so these calls will be recorded but nothing will be extracted. Add a field first to see analytics.</Callout>
         )}
       </div>
     </Modal>

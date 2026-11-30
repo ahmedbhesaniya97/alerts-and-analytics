@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { Agent, AppState, ChartConfig, ExtractionResult, Filters, Session, SimSettings, Topic, TopicConfig, TopicVersion } from '../types'
-import { isEligible, resultId, runExtraction } from './extraction'
+import type { Agent, AppState, ChartConfig, ExtractionResult, Filters, RunConditions, Session, SimSettings, Topic, TopicConfig, TopicVersion } from '../types'
+import { isEligible, resultId, runExtraction, skipReason } from './extraction'
 import { makeSession, mulberry32, uid } from './mock'
-import { DAY, SCHEMA, blankState, seedState, versionAt } from './seed'
+import { DAY, SCHEMA, blankState, seedState, versionAt, withMockData } from './seed'
 
 const STORAGE_KEY = 'voice-analytics-state'
 
@@ -16,7 +16,7 @@ function load(): AppState {
         parsed.results.forEach((r) => {
           if (r.status === 'processing') r.status = 'queued'
         })
-        return parsed
+        return withMockData(parsed)
       }
     }
   } catch {
@@ -68,6 +68,7 @@ interface Store {
   duplicateChart: (id: string) => string | null
   setFilters: (patch: Partial<Filters>) => void
   updateSettings: (patch: Partial<SimSettings>) => void
+  setRunConditions: (rc: RunConditions) => void
   setWorkspace: (name: string) => void
   resetDemo: () => void
   clearAll: () => void
@@ -170,7 +171,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       wasBusy.current = true
     } else if (wasBusy.current) {
       wasBusy.current = false
-      if (batchTotal > 0) toast(`Extraction finished · ${batchTotal} topic value${batchTotal === 1 ? '' : 's'} processed`)
+      if (batchTotal > 0) toast(`Extraction finished · ${batchTotal} field value${batchTotal === 1 ? '' : 's'} processed`)
       setBatchTotal(0)
     }
   }, [queuedCount, batchTotal, toast])
@@ -181,6 +182,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const fresh: ExtractionResult[] = []
     let skipped = 0
     for (const session of sessions) {
+      if (skipReason(prev.runConditions, session)) continue // below the workspace run conditions: nothing is extracted
       for (const topic of prev.topics) {
         if (topic.deletedAt || !isEligible(topic, session)) continue
         const id = resultId(session.id, topic.id)
@@ -206,7 +208,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const at = now() + 1 // strictly after every call that has already ended
       const v: TopicVersion = { ...cfg, id: `${topicId}_v1`, topicId, version: 1, createdAt: at, changeNote: 'Topic created' }
       const topic: Topic = { id: topicId, currentVersionId: v.id, enabled: true, activations: [{ from: at, to: null }], createdAt: at, deletedAt: null }
-      setState((p) => ({ ...p, topics: [...p.topics, topic], topicVersions: [...p.topicVersions, v] }))
+      setState((p) => withMockData({ ...p, topics: [...p.topics, topic], topicVersions: [...p.topicVersions, v] }))
       return topicId
     }
 
@@ -256,8 +258,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const { next, created: jobs } = enqueue(withSessions, created, `Simulated ${count} call${count === 1 ? '' : 's'}`, start)
       setState(next)
       setBatchTotal((n) => n + jobs)
-      if (jobs === 0) toast(`${count} calls added. No topics are active, so nothing was extracted.`, 'info')
-      else toast(`${count} calls ended · extracting ${jobs} topic values…`, 'info')
+      if (jobs === 0) toast(`${count} calls added. No structured output fields are active, so nothing was extracted.`, 'info')
+      else toast(`${count} calls ended · extracting ${jobs} field values…`, 'info')
     }
 
     const rerunRecent = () => {
@@ -299,6 +301,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     const setFilters = (patch: Partial<Filters>) => setState((p) => ({ ...p, filters: { ...p.filters, ...patch } }))
     const updateSettings = (patch: Partial<SimSettings>) => setState((p) => ({ ...p, settings: { ...p.settings, ...patch } }))
+    const setRunConditions = (rc: RunConditions) => setState((p) => ({ ...p, runConditions: rc }))
     const setWorkspace = (name: string) => setState((p) => ({ ...p, workspace: name }))
     const resetDemo = () => {
       setBatchTotal(0)
@@ -306,10 +309,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
     const clearAll = () => {
       setBatchTotal(0)
-      setState((p) => ({ ...blankState(), workspace: p.workspace, settings: p.settings }))
+      setState((p) => ({ ...blankState(), workspace: p.workspace, settings: p.settings, runConditions: p.runConditions }))
     }
 
-    return { createTopic, updateTopic, setTopicEnabled, deleteTopic, simulateSessions, rerunRecent, retryResults, saveChart, deleteChart, duplicateChart, setFilters, updateSettings, setWorkspace, resetDemo, clearAll }
+    return { createTopic, updateTopic, setTopicEnabled, deleteTopic, simulateSessions, rerunRecent, retryResults, saveChart, deleteChart, duplicateChart, setFilters, updateSettings, setRunConditions, setWorkspace, resetDemo, clearAll }
   }, [enqueue, toast])
 
   const queue = queuedCount > 0 ? { total: Math.max(batchTotal, queuedCount), done: Math.max(0, Math.max(batchTotal, queuedCount) - queuedCount) } : null

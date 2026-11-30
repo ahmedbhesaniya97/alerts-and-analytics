@@ -120,7 +120,7 @@ export const AGG_HELP: Record<Aggregation, string> = {
   min: 'The smallest value seen.',
   max: 'The largest value seen.',
 }
-export const DIM_LABEL: Record<Dimension, string> = { value: 'By answer', time: 'Over time', agent: 'By agent' }
+export const DIM_LABEL: Record<Dimension, string> = { value: 'By answer', time: 'Over time', topic: 'By topic' }
 export const CHART_LABEL: Record<ChartType, string> = { bar: 'Bar', column: 'Column', line: 'Line', area: 'Area', pie: 'Pie', donut: 'Donut', stacked: 'Stacked' }
 
 const isCategorical = (t: TopicType) => t === 'boolean' || t === 'enum' || t === 'multi_select'
@@ -131,8 +131,26 @@ export function aggregationsFor(type: TopicType, dimension: Dimension, splitBy: 
   if (type === 'boolean' && dimension !== 'value' && splitBy !== 'value') return ['true_rate', 'count', 'percentage']
   return ['count', 'percentage']
 }
-export function dimensionsFor(type: TopicType): Dimension[] {
-  return isCategorical(type) ? ['value', 'time'] : ['time']
+/** Topics whose answers can go on the category axis of a chart about `topicId`. */
+export function dimTopicsFor(topicId: string, index: Index): { id: string; name: string; type: TopicType }[] {
+  const out: { id: string; name: string; type: TopicType }[] = []
+  for (const t of index.liveTopics) {
+    if (t.id === topicId) continue
+    const v = index.versionById.get(t.currentVersionId)
+    if (v && isCategorical(v.type)) out.push({ id: t.id, name: v.name, type: v.type })
+  }
+  return out
+}
+export function dimensionsFor(type: TopicType, hasOtherTopics = false): Dimension[] {
+  if (type === 'text') return ['time']
+  const own: Dimension[] = isCategorical(type) ? ['value', 'time'] : ['time']
+  return hasOtherTopics ? [...own, 'topic'] : own
+}
+/** "by answer" / "over time" / "by Call reason" */
+export function dimText(cfg: ChartConfig, index: Index): string {
+  if (cfg.dimension !== 'topic') return DIM_LABEL[cfg.dimension].toLowerCase()
+  const v = index.versionById.get(index.topicById.get(cfg.dimTopicId ?? '')?.currentVersionId ?? '')
+  return `by ${v?.name ?? 'another topic'}`
 }
 
 export interface SplitOption {
@@ -141,12 +159,11 @@ export interface SplitOption {
 }
 export function splitsFor(cfg: ChartConfig, type: TopicType, index: Index): SplitOption[] {
   const out: SplitOption[] = [{ value: 'none', label: 'No split' }]
-  if (cfg.dimension !== 'agent') out.push({ value: 'agent', label: 'Agent' })
-  if (isCategorical(type) && cfg.dimension !== 'value') out.push({ value: 'value', label: 'This topic’s answers' })
+  if (isCategorical(type) && cfg.dimension !== 'value') out.push({ value: 'value', label: 'Its own answers' })
   for (const t of index.liveTopics) {
-    if (t.id === cfg.topicId) continue
+    if (t.id === cfg.topicId || (cfg.dimension === 'topic' && t.id === cfg.dimTopicId)) continue
     const v = index.versionById.get(t.currentVersionId)
-    if (v && (v.type === 'boolean' || v.type === 'enum')) out.push({ value: `topic:${t.id}`, label: `Topic · ${v.name}` })
+    if (v && (v.type === 'boolean' || v.type === 'enum')) out.push({ value: `topic:${t.id}`, label: v.name })
   }
   return out
 }
@@ -184,8 +201,12 @@ export function checkChartTypes(cfg: ChartConfig): Record<ChartType, TypeCheck> 
 /** Repairs a config after any change so it can never describe an invalid chart. */
 export function normalizeChart(cfg: ChartConfig, type: TopicType, index: Index): ChartConfig {
   const next = { ...cfg }
-  const dims = dimensionsFor(type)
+  const others = dimTopicsFor(next.topicId, index)
+  const dims = dimensionsFor(type, others.length > 0)
   if (!dims.includes(next.dimension)) next.dimension = dims[0]
+  if (next.dimension === 'topic') {
+    if (!others.some((o) => o.id === next.dimTopicId)) next.dimTopicId = others[0].id
+  } else delete next.dimTopicId
   const splits = splitsFor(next, type, index)
   if (!splits.some((s) => s.value === next.splitBy)) next.splitBy = 'none'
   const aggs = aggregationsFor(type, next.dimension, next.splitBy)
@@ -245,7 +266,11 @@ export function buildChartData(cfg: ChartConfig, sessions: Session[], index: Ind
   const bucketOf = (ts: number) => Math.floor((startOfDay(ts) - first + DAY / 2) / step)
   const timeLabel = (i: number) => (weekly ? `Wk of ${fmtDate(first + i * step + DAY / 2)}` : fmtDate(first + i * step + DAY / 2))
 
-  const agentName = (s: Session) => index.agentById.get(s.agentId)?.name ?? 'Unknown agent'
+  const dimTopicId = cfg.dimension === 'topic' ? (cfg.dimTopicId ?? null) : null
+  const dimType = dimTopicId ? index.versionById.get(index.topicById.get(dimTopicId)?.currentVersionId ?? '')?.type : undefined
+  const dimBySession = new Map<string, TopicValue>()
+  if (dimTopicId) for (const r of index.resultsByTopic.get(dimTopicId) ?? []) if (r.status === 'success') dimBySession.set(r.sessionId, r.value)
+
   const otherTopicId = cfg.splitBy.startsWith('topic:') ? cfg.splitBy.slice(6) : null
   const otherType = otherTopicId ? index.versionById.get(index.topicById.get(otherTopicId)?.currentVersionId ?? '')?.type : undefined
   const otherBySession = new Map<string, TopicValue>()
@@ -255,25 +280,28 @@ export function buildChartData(cfg: ChartConfig, sessions: Session[], index: Ind
   const recs: Rec[] = rows.map((r) => {
     const session = inScope.get(r.sessionId)!
     const own = atoms(r.value, type)
-    const dimKeys = cfg.dimension === 'value' ? own : cfg.dimension === 'agent' ? [agentName(session)] : [String(bucketOf(session.endedAt))]
+    const dimKeys =
+      cfg.dimension === 'value'
+        ? own
+        : cfg.dimension === 'topic'
+          ? dimBySession.has(r.sessionId) && dimType
+            ? atoms(dimBySession.get(r.sessionId)!, dimType)
+            : [UNKNOWN]
+          : [String(bucketOf(session.endedAt))]
     let splitKeys = [singleName]
-    if (cfg.splitBy === 'agent') splitKeys = [agentName(session)]
-    else if (cfg.splitBy === 'value') splitKeys = own
+    if (cfg.splitBy === 'value') splitKeys = own
     else if (otherTopicId) splitKeys = otherBySession.has(r.sessionId) && otherType ? atoms(otherBySession.get(r.sessionId)!, otherType) : [UNKNOWN]
     return { session, value: r.value, dimKeys, splitKeys }
   })
 
   // ordered keys + stable colours (colour follows the entity, not its rank)
-  const agentOrder = state.agents.map((a) => a.name)
-  const orderFor = (kind: 'value' | 'agent' | 'other' | 'time' | 'single', present: Set<string>): { keys: string[]; colors: string[] } => {
-    let ordered: string[]
+  const orderFor = (kind: 'value' | 'other' | 'dimtopic' | 'time' | 'single', present: Set<string>): { keys: string[]; colors: string[] } => {
     if (kind === 'single') return { keys: [singleName], colors: [PALETTE[0]] }
     if (kind === 'time') {
       const n = bucketOf(last + DAY / 2) + 1
       return { keys: Array.from({ length: n }, (_, i) => String(i)), colors: [] }
     }
-    if (kind === 'agent') ordered = agentOrder
-    else ordered = [...allOptions(kind === 'value' ? topic.id : otherTopicId!, index, state).all, 'None']
+    const ordered = [...allOptions(kind === 'value' ? topic.id : kind === 'dimtopic' ? dimTopicId! : otherTopicId!, index, state).all, 'None']
     const extras = [...present].filter((k) => !ordered.includes(k) && k !== UNKNOWN)
     const full = [...ordered, ...extras]
     const keys = full.filter((k) => present.has(k))
@@ -282,8 +310,8 @@ export function buildChartData(cfg: ChartConfig, sessions: Session[], index: Ind
   }
   const dimPresent = new Set(recs.flatMap((r) => r.dimKeys))
   const splitPresent = new Set(recs.flatMap((r) => r.splitKeys))
-  const dim = orderFor(cfg.dimension, dimPresent)
-  const split = orderFor(cfg.splitBy === 'none' ? 'single' : cfg.splitBy === 'agent' ? 'agent' : cfg.splitBy === 'value' ? 'value' : 'other', splitPresent)
+  const dim = orderFor(cfg.dimension === 'topic' ? 'dimtopic' : cfg.dimension, dimPresent)
+  const split = orderFor(cfg.splitBy === 'none' ? 'single' : cfg.splitBy === 'value' ? 'value' : 'other', splitPresent)
 
   const cells: Rec[][][] = split.keys.map(() => dim.keys.map(() => []))
   const dimIdx = new Map(dim.keys.map((k, i) => [k, i]))

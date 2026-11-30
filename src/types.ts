@@ -69,6 +69,14 @@ export interface TopicConfig {
   unit: string
 }
 
+/** Workspace-wide: structured output runs on a conversation only when it meets these. */
+export interface RunConditions {
+  /** At least this many messages (caller + agent). null = no minimum. */
+  minMessages: number | null
+  /** At least this many seconds. Not applied to chat conversations. null = no minimum. */
+  minDurationSec: number | null
+}
+
 export interface TopicVersion extends TopicConfig {
   id: string
   topicId: string
@@ -113,7 +121,7 @@ export interface ExtractionResult {
 export type ChartType = 'bar' | 'column' | 'line' | 'area' | 'pie' | 'donut' | 'stacked'
 export type Aggregation = 'count' | 'percentage' | 'true_rate' | 'average' | 'sum' | 'min' | 'max'
 /** what goes on the category axis */
-export type Dimension = 'value' | 'time' | 'agent'
+export type Dimension = 'value' | 'time' | 'topic'
 
 export interface ChartConfig {
   id: string
@@ -122,7 +130,9 @@ export interface ChartConfig {
   topicId: string
   aggregation: Aggregation
   dimension: Dimension
-  /** 'none' | 'agent' | 'value' | `topic:<id>` */
+  /** dimension 'topic': whose answers go on the category axis */
+  dimTopicId?: string
+  /** 'none' | 'value' | `topic:<id>` */
   splitBy: string
   xLabel: string
   yLabel: string
@@ -169,5 +179,7 @@ export interface AppState {
   charts: ChartConfig[]
   runs: ExtractionRun[]
   settings: SimSettings
+  /** Missing in data saved before run conditions existed. */
+  runConditions?: RunConditions
   filters: Filters
 }

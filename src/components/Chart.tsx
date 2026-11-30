@@ -142,7 +142,7 @@ export function ChartView({ config, sessions, height = 300 }: Props) {
   const topic = index.topicById.get(config.topicId)
   if (!topic) {
     return (
-      <Empty icon={<BarChart3 size={18} />} title="Pick a topic to start">
+      <Empty icon={<BarChart3 size={18} />} title="Pick a field to start">
         A chart needs a topic to measure.
       </Empty>
     )
@@ -150,7 +150,7 @@ export function ChartView({ config, sessions, height = 300 }: Props) {
   if (!options) {
     return (
       <Empty icon={<BarChart3 size={18} />} title="No data for this chart yet">
-        {topic.deletedAt ? 'This topic was deleted and has no values in the selected range.' : 'No calls in the selected filters have a value for this topic. Topics only apply to calls that end after they are switched on.'}
+        {topic.deletedAt ? 'This field was deleted and has no values in the selected range.' : 'No calls in the selected filters have a value for this field. Fields only apply to calls that end after they are switched on and that meet the workspace run conditions.'}
       </Empty>
     )
   }

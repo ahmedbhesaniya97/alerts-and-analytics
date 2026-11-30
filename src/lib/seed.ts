@@ -1,5 +1,5 @@
 import type { AppState, ExtractionResult, Filters, Session, SimSettings, Topic, TopicConfig, TopicVersion } from '../types'
-import { isEligible, resultId, runExtraction } from './extraction'
+import { NO_CONDITIONS, isEligible, resultId, runExtraction, skipReason } from './extraction'
 import { AGENTS, makeSession, mulberry32, randomTimeInDay } from './mock'
 
 export const SCHEMA = 4
@@ -36,6 +36,7 @@ export function blankState(): AppState {
     charts: [],
     runs: [],
     settings: DEFAULT_SETTINGS,
+    runConditions: NO_CONDITIONS,
     filters: { ...DEFAULT_FILTERS },
   }
 }
@@ -62,12 +63,9 @@ const SEED_TOPICS: SeedTopic[] = [
   { cfg: { name: 'Insurance mentioned', key: 'insurance_mentioned', type: 'boolean', description: 'Whether the caller asked about insurance or coverage.' }, daysAgo: 30, disabledDaysAgo: 12 },
 ]
 
-export function seedState(now = Date.now()): AppState {
-  const rng = mulberry32(20261117)
-  const state = blankState()
+/** 45 days of demo calls ending before `now`. */
+function seedSessions(rng: () => number, now: number): Session[] {
   const today = startOfDay(now)
-
-  // sessions: 45 days of history
   const sessions: Session[] = []
   let seq = 0
   for (let dayOffset = 45; dayOffset >= 0; dayOffset--) {
@@ -85,6 +83,43 @@ export function seedState(now = Date.now()): AppState {
     }
   }
   sessions.sort((a, b) => a.endedAt - b.endedAt)
+  return sessions
+}
+
+/**
+ * Demo only: a field with no values yet is filled in with mock values for the existing calls,
+ * so every chart has something to plot. Adds demo calls first if there are none.
+ * Fields that already have values are left alone.
+ */
+export function withMockData(state: AppState, now = Date.now()): AppState {
+  const rng = mulberry32(Math.floor(now / 1000))
+  const sessions = state.sessions.length ? state.sessions : seedSessions(rng, now)
+  if (!sessions.length) return state
+  const earliest = sessions[0].endedAt
+  const hasResults = new Set(state.results.map((r) => r.topicId))
+  const results: ExtractionResult[] = []
+  const topics = state.topics.map((topic) => {
+    if (topic.deletedAt || !topic.enabled || hasResults.has(topic.id)) return topic
+    const v = state.topicVersions.find((x) => x.id === topic.currentVersionId)
+    if (!v) return topic
+    for (const session of sessions) {
+      if (skipReason(state.runConditions, session)) continue
+      const out = runExtraction(session, v, state.settings, 0, rng)
+      results.push({ id: resultId(session.id, topic.id), sessionId: session.id, topicId: topic.id, versionId: v.id, ...out, createdAt: session.endedAt + 20_000, updatedAt: session.endedAt + 20_000 })
+    }
+    // The field now covers the demo history, so it counts as active for those calls.
+    const [first, ...rest] = topic.activations
+    return { ...topic, activations: [{ ...first, from: Math.min(first.from, earliest) }, ...rest] }
+  })
+  if (!results.length && sessions === state.sessions) return state
+  return { ...state, sessions, topics, results: [...state.results, ...results] }
+}
+
+export function seedState(now = Date.now()): AppState {
+  const rng = mulberry32(20261117)
+  const state = blankState()
+  const today = startOfDay(now)
+  const sessions = seedSessions(rng, now)
 
   // topics + versions
   const topics: Topic[] = []

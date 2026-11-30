@@ -11,10 +11,12 @@ import Alerts from './pages/Alerts'
 import Analytics from './pages/Analytics'
 import Sessions from './pages/Sessions'
 import Settings from './pages/Settings'
+import StructuredOutput from './pages/StructuredOutput'
 
 const NAV = [
   { to: '/analytics', label: 'Analytics' },
   { to: '/alerts', label: 'Alerts' },
+  { to: '/structured-output', label: 'Structured output' },
 ]
 
 export default function App() {
@@ -114,6 +116,7 @@ export default function App() {
           <Route path="/alerts" element={<Alerts />} />
           <Route path="/alerts/new" element={<AlertEditor />} />
           <Route path="/alerts/:id" element={<AlertEditor />} />
+          <Route path="/structured-output" element={<StructuredOutput />} />
           <Route path="/sessions" element={<Sessions onSimulate={() => setSimulate(true)} />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="*" element={<Navigate to="/analytics" replace />} />

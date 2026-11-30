@@ -1,4 +1,4 @@
-import type { Evidence, ExtractionResult, Session, SimSettings, Topic, TopicValue, TopicVersion } from '../types'
+import type { Evidence, ExtractionResult, RunConditions, Session, SimSettings, Topic, TopicValue, TopicVersion } from '../types'
 import { hash01 } from './mock'
 
 // ─────────────────────────────────────────────────────────────────
@@ -11,6 +11,20 @@ import { hash01 } from './mock'
 /** A topic applies to a session only if the session ENDED while the topic was active. Never retroactive. */
 export function isEligible(topic: Topic, session: Session): boolean {
   return topic.activations.some((w) => session.endedAt >= w.from && (w.to === null || session.endedAt < w.to))
+}
+
+export const NO_CONDITIONS: RunConditions = { minMessages: null, minDurationSec: null }
+
+/**
+ * The workspace run conditions, checked against one conversation.
+ * Returns why structured output was skipped, or null when it should run.
+ * Without a transcript the message count is unknown, so that check is left to the no-transcript path.
+ */
+export function skipReason(rc: RunConditions | undefined, session: Session): string | null {
+  const { minMessages, minDurationSec } = rc ?? NO_CONDITIONS
+  if (minMessages && session.transcript && session.transcript.length < minMessages) return `it had fewer than ${minMessages} messages`
+  if (minDurationSec && session.channel !== 'web' && session.durationSec < minDurationSec) return `it was shorter than ${minDurationSec} seconds`
+  return null
 }
 
 export const resultId = (sessionId: string, topicId: string) => `${sessionId}|${topicId}`
