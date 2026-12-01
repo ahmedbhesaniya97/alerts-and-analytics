@@ -6,6 +6,7 @@ import { Button, Toasts } from './components/ui'
 import { fmtDateTime } from './lib/analytics'
 import { useStore } from './lib/store'
 import { useAlerts } from './lib/alertsStore'
+import { useVersion } from './lib/version'
 import AlertEditor from './pages/AlertEditor'
 import Alerts from './pages/Alerts'
 import Analytics from './pages/Analytics'
@@ -13,10 +14,18 @@ import Sessions from './pages/Sessions'
 import Settings from './pages/Settings'
 import StructuredOutput from './pages/StructuredOutput'
 
-const NAV = [
+const NAV_V1 = [
   { to: '/analytics', label: 'Analytics' },
   { to: '/alerts', label: 'Alerts' },
 ]
+// V2: Alerts lives in a tab on the Analytics page.
+const NAV_V2 = [{ to: '/analytics', label: 'Analytics' }]
+
+/** Redirects to another path, keeping the query string (e.g. ?tab=alerts). */
+function Redirect({ to }: { to: string }) {
+  const { search } = useLocation()
+  return <Navigate to={`${to}${search}`} replace />
+}
 
 export default function App() {
   const { state, queue, clock } = useStore()
@@ -26,7 +35,15 @@ export default function App() {
   const [menu, setMenu] = useState(false)
   const [simulate, setSimulate] = useState(false)
   const { pathname } = useLocation()
-  const page = NAV.find((n) => pathname.startsWith(n.to))?.label ?? 'Analytics'
+  const { version, setVersion } = useVersion()
+  const v2 = version === 'v2'
+  const NAV = v2 ? NAV_V2 : NAV_V1
+  const inAlerts = pathname.startsWith('/alerts') || pathname.startsWith('/analytics/alerts')
+  // Which sidebar item is current. In V2 the alert editor still belongs to Analytics.
+  const activeNav = v2 ? '/analytics' : inAlerts ? '/alerts' : '/analytics'
+  const crumbs = v2 && inAlerts ? ['Analytics', 'Alerts'] : [inAlerts ? 'Alerts' : 'Analytics']
+  // V2 has no Alerts item, so open incidents are counted on Analytics.
+  const badgeOn = v2 ? '/analytics' : '/alerts'
   const initials = state.workspace.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || 'WS'
   const fastForwarded = clock - Date.now() > 60_000
 
@@ -49,15 +66,25 @@ export default function App() {
             </div>
             <ChevronsUpDown size={14} color="var(--ink-3)" />
           </div>
+          <div className="version-switch" role="radiogroup" aria-label="Prototype version">
+            <span className="mono">Version</span>
+            <div className="seg">
+              {(['v1', 'v2'] as const).map((v) => (
+                <button key={v} role="radio" aria-checked={version === v} className={version === v ? 'on' : ''} title={v === 'v1' ? 'Analytics and Alerts as separate pages' : 'Alerts as a tab inside Analytics'} onClick={() => setVersion(v)}>
+                  {v.toUpperCase()}
+                </button>
+              ))}
+            </div>
+          </div>
           <nav>
             <div className="nav-group mono">
               <LayoutGrid size={14} /> Workspace
             </div>
             <div className="nav">
               {NAV.map((n) => (
-                <NavLink key={n.to} to={n.to} onClick={() => setMenu(false)} className={({ isActive }) => (isActive ? 'active' : '')}>
+                <NavLink key={n.to} to={n.to} onClick={() => setMenu(false)} className={activeNav === n.to ? 'active' : ''}>
                   {n.label}
-                  {n.to === '/alerts' && openAlerts.length > 0 && (
+                  {n.to === badgeOn && openAlerts.length > 0 && (
                     <span className={`nav-count ${critical ? 'bad' : 'warn'}`} title={`${openAlerts.length} open incident${openAlerts.length === 1 ? '' : 's'}`}>
                       {openAlerts.length}
                     </span>
@@ -89,7 +116,12 @@ export default function App() {
             </Button>
             <span className="hide-sm">{state.workspace}</span>
             <span className="sep hide-sm">▶</span>
-            <span className="faint">{page}</span>
+            {crumbs.map((c, i) => (
+              <span key={c} className={i === crumbs.length - 1 ? 'faint' : 'hide-sm'}>
+                {i > 0 && <span className="sep">▶ </span>}
+                {c}
+              </span>
+            ))}
           </div>
           <div className="row">
             {queue ? (
@@ -112,7 +144,8 @@ export default function App() {
 
         <Routes>
           <Route path="/analytics" element={<Analytics />} />
-          <Route path="/alerts" element={<Alerts />} />
+          <Route path="/analytics/alerts" element={v2 ? <Analytics tab="alerts" /> : <Redirect to="/alerts" />} />
+          <Route path="/alerts" element={v2 ? <Redirect to="/analytics/alerts" /> : <Alerts />} />
           <Route path="/alerts/new" element={<AlertEditor />} />
           <Route path="/alerts/:id" element={<AlertEditor />} />
           <Route path="/structured-output" element={<StructuredOutput />} />

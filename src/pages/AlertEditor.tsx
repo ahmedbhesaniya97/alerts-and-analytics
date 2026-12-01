@@ -46,7 +46,7 @@ import { useStore } from '../lib/store'
 
 const CAT_ICON: Record<CategoryId, typeof Gauge> = { performance: Gauge, quality: MessageCircle, experience: Smile, custom: WandSparkles }
 
-export default function AlertEditor({ embedded = false }: { embedded?: boolean }) {
+export default function AlertEditor({ embedded = false, inTab = false }: { embedded?: boolean; inTab?: boolean }) {
   const { id } = useParams()
   const { alerts } = useAlerts()
   if (id) {
@@ -62,10 +62,10 @@ export default function AlertEditor({ embedded = false }: { embedded?: boolean }
     }
     return <Editor key={existing.id} initial={existing} />
   }
-  return <Editor initial={null} embedded={embedded} />
+  return <Editor initial={null} embedded={embedded} inTab={inTab} />
 }
 
-function Editor({ initial, embedded = false }: { initial: AlertConfig | null; embedded?: boolean }) {
+function Editor({ initial, embedded = false, inTab = false }: { initial: AlertConfig | null; embedded?: boolean; inTab?: boolean }) {
   const nav = useNavigate()
   const { alerts, saveAlert, deleteAlert } = useAlerts()
   const { toast } = useStore()
@@ -104,7 +104,7 @@ function Editor({ initial, embedded = false }: { initial: AlertConfig | null; em
   return (
     <div className="ae">
       {embedded ? (
-        <div className="page-head" style={{ marginBottom: 6 }}>
+        inTab ? null : <div className="page-head" style={{ marginBottom: 6 }}>
           <div>
             <h1>Alerts</h1>
             <p>You haven’t set up any alerts yet. Create your first one; its analytics appear here once it’s saved.</p>

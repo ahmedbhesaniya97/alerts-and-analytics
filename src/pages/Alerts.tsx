@@ -32,14 +32,15 @@ interface Event extends IncidentRow {
   affected: number
 }
 
-export default function Alerts() {
+/** `embedded`: shown as a tab inside Analytics (V2), so the page title comes from there. */
+export default function Alerts({ embedded = false }: { embedded?: boolean }) {
   const { alerts } = useAlerts()
   // No alerts yet: the page is the Create alert form.
-  if (alerts.length === 0) return <AlertEditor embedded />
-  return <AlertsHome />
+  if (alerts.length === 0) return <AlertEditor embedded inTab={embedded} />
+  return <AlertsHome embedded={embedded} />
 }
 
-function AlertsHome() {
+function AlertsHome({ embedded }: { embedded: boolean }) {
   const nav = useNavigate()
   const [params, setParams] = useSearchParams()
   const { alerts, incidents, injections, now, removeSamples } = useAlerts()
@@ -106,27 +107,35 @@ function AlertsHome() {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Alerts</h1>
-          <p>What your alerts caught, how often, and what still needs attention.</p>
+      {!embedded && (
+        <div className="page-head">
+          <div>
+            <h1>Alerts</h1>
+            <p>What your alerts caught, how often, and what still needs attention.</p>
+          </div>
+          <div className="row">
+            <Button variant="primary" onClick={() => nav('/alerts/new')}>
+              <Plus size={13} /> Create alert
+            </Button>
+          </div>
         </div>
-        <div className="row">
-          <Button variant="primary" onClick={() => nav('/alerts/new')}>
-            <Plus size={13} /> Create alert
-          </Button>
-        </div>
-      </div>
+      )}
 
-      <div className="filters">
+      <div className="filters spread">
         <Segmented
           value={tab}
           onChange={setTab}
           options={[
-            { value: 'analytics', label: 'Analytics' },
+            // Inside Analytics (V2), a second "Analytics" label would be confusing.
+            { value: 'analytics', label: embedded ? 'Activity' : 'Analytics' },
             { value: 'alerts', label: `Your alerts · ${alerts.length}` },
           ]}
         />
+        {embedded && (
+          <Button variant="primary" onClick={() => nav('/alerts/new')}>
+            <Plus size={13} /> Create alert
+          </Button>
+        )}
       </div>
 
       {samples > 0 && (
