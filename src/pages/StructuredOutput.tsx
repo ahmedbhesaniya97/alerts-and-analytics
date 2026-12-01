@@ -139,7 +139,7 @@ export default function StructuredOutput() {
     <>
       <div className="page-head">
         <div>
-          <h1>Structured output</h1>
+          <h1>Dispositions</h1>
           <p>The fields the AI fills in after every conversation. Use them in Analytics charts and in custom alerts.</p>
         </div>
         <div className="row">

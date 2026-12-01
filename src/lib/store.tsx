@@ -258,7 +258,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const { next, created: jobs } = enqueue(withSessions, created, `Simulated ${count} call${count === 1 ? '' : 's'}`, start)
       setState(next)
       setBatchTotal((n) => n + jobs)
-      if (jobs === 0) toast(`${count} calls added. No structured output fields are active, so nothing was extracted.`, 'info')
+      if (jobs === 0) toast(`${count} calls added. No dispositions are active, so nothing was extracted.`, 'info')
       else toast(`${count} calls ended · extracting ${jobs} field values…`, 'info')
     }
 

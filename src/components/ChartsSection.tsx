@@ -36,10 +36,10 @@ export function ChartsSection({ sessions, onEdit, onNewTopic }: { sessions: Sess
             Charts
           </h2>
           <div className="section-sub" style={{ margin: '4px 0 0' }}>
-            Every chart here is one you designed from your structured output fields. They follow the filters above — click a value to see the calls behind it.
+            Every chart here is one you designed from your dispositions. They follow the filters above — click a value to see the calls behind it.
           </div>
         </div>
-        <Button variant="primary" disabled={!hasTopics} title={hasTopics ? undefined : 'Add a structured output field first'} onClick={() => onEdit({ id: null })}>
+        <Button variant="primary" disabled={!hasTopics} title={hasTopics ? undefined : 'Add a disposition first'} onClick={() => onEdit({ id: null })}>
           <Plus size={13} /> New chart
         </Button>
       </div>
@@ -51,8 +51,8 @@ export function ChartsSection({ sessions, onEdit, onNewTopic }: { sessions: Sess
               Nothing is charted until you decide what matters. Pick a field, choose how to group it, and the chart appears here.
             </Empty>
           ) : (
-            <Empty icon={<Tags size={18} />} title="Charts are built from structured output" actions={<Button variant="primary" onClick={onNewTopic}><Plus size={13} /> Add a field</Button>}>
-              Add a structured output field first. Once calls have been analysed, you can design charts from the results.
+            <Empty icon={<Tags size={18} />} title="Charts are built from dispositions" actions={<Button variant="primary" onClick={onNewTopic}><Plus size={13} /> Add a field</Button>}>
+              Add a disposition first. Once calls have been analysed, you can design charts from the results.
             </Empty>
           )}
         </div>
@@ -110,7 +110,7 @@ export function ChartsSection({ sessions, onEdit, onNewTopic }: { sessions: Sess
             deleteChart(removing.id)
             toast('Chart deleted.')
           }}
-          body={<p>The chart is removed from this page. Your structured output fields and call data are not affected.</p>}
+          body={<p>The chart is removed from this page. Your dispositions and call data are not affected.</p>}
         />
       )}
     </section>
@@ -207,7 +207,7 @@ export function ChartEditor({ target, onClose }: { target: NonNullable<ChartEdit
     >
       <div className="builder">
         <div className="stack" style={{ gap: 18 }}>
-          <Field label="1 · Field" hint={version ? `${TYPE_LABEL[version.type]} · ${version.description}` : 'Choose which structured output field this chart is about.'}>
+          <Field label="1 · Field" hint={version ? `${TYPE_LABEL[version.type]} · ${version.description}` : 'Choose which disposition this chart is about.'}>
             <select className="select" value={draft.topicId} onChange={(e) => update({ topicId: e.target.value })}>
               {topicOptions.map((t) => {
                 const v = index.versionById.get(t.currentVersionId)

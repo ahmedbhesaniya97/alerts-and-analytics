@@ -124,7 +124,7 @@ export function IncidentDrawer({ id, onClose, onEdit }: { id: string; onClose: (
         {type.id === 'custom_prompt' && seg.core.custom && (
           <div>
             <div className="field-label" style={{ marginBottom: 6 }}>Matching calls</div>
-            <div className="small muted" style={{ marginBottom: 8 }}>The evaluator’s structured output for calls in this incident that matched a rule.</div>
+            <div className="small muted" style={{ marginBottom: 8 }}>The evaluator’s dispositions for calls in this incident that matched a rule.</div>
             <CustomCallList calls={customCalls(seg.core, inc.groupKey, inc.startedAt - seg.core.windowMin * MIN, end, injections, 8)} spec={seg.core.custom} />
           </div>
         )}

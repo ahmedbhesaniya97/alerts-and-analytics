@@ -226,7 +226,7 @@ export const ALERT_TYPES: AlertType[] = [
   },
   /* ───── Custom ───── */
   {
-    id: 'custom_prompt', category: 'custom', name: 'Custom', description: 'Define structured output fields and alert on them',
+    id: 'custom_prompt', category: 'custom', name: 'Custom', description: 'Define dispositions and alert on them',
     metrics: [{ key: 'matches', label: 'Matching calls', unit: 'count', kind: 'count', ops: ['gte'], defaults: {} }],
     filters: [], windows: [15, 30, 60], defaultWindow: 60, occurrences: [1, 3, 5, 10, 20], defaultOccurrences: 1, occurrenceNoun: 'matching calls', minLabel: 'Minimum matching calls',
     defaultRows: [], groupOptions: ['none', 'agent'], defaultGroup: 'agent',

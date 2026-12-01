@@ -16,7 +16,6 @@ import StructuredOutput from './pages/StructuredOutput'
 const NAV = [
   { to: '/analytics', label: 'Analytics' },
   { to: '/alerts', label: 'Alerts' },
-  { to: '/structured-output', label: 'Structured output' },
 ]
 
 export default function App() {

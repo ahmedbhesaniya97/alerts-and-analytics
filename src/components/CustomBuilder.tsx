@@ -94,8 +94,8 @@ export function OutputFields({ spec, onChange, errors }: Props) {
     <div className="cx-panel">
       <div className="spread" style={{ alignItems: 'flex-start', marginBottom: 12 }}>
         <div>
-          <div style={{ fontWeight: 600 }}>Structured output</div>
-          <div className="small muted">The fields returned for every call. Add them from your workspace’s <Link to="/structured-output" className="link">Structured output</Link>, or define fields just for this alert.</div>
+          <div style={{ fontWeight: 600 }}>Dispositions</div>
+          <div className="small muted">The fields returned for every call. Add them from your workspace’s <Link to="/structured-output" className="link">Dispositions</Link>, or define fields just for this alert.</div>
         </div>
         <select
           className="select sm"
@@ -131,7 +131,7 @@ export function OutputFields({ spec, onChange, errors }: Props) {
                 <code className="cx-name">{f.key || <span className="faint">unnamed</span>}</code>
                 <span className="cx-type">{FIELD_TYPE_LABEL[f.type]}</span>
                 {f.sourceTopicId && (
-                  <span className="cx-type" title="From Structured output" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                  <span className="cx-type" title="From Dispositions" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
                     <Link2 size={11} /> Workspace
                   </span>
                 )}
@@ -154,12 +154,12 @@ export function OutputFields({ spec, onChange, errors }: Props) {
             <select
               className="select sm"
               value=""
-              aria-label="Add a field from Structured output"
+              aria-label="Add a field from Dispositions"
               onChange={(e) => {
                 if (e.target.value) addLinked(e.target.value)
               }}
             >
-              <option value="">Add from Structured output…</option>
+              <option value="">Add from Dispositions…</option>
               {linkable.map(({ id, v }) => (
                 <option key={id} value={id}>
                   {v.name} ({v.key})
@@ -203,7 +203,7 @@ function LinkedField({ f, deleted, canRemove, onDone, onRemove }: { f: OutputFie
         </div>
       )}
       <div className="small muted">
-        {deleted ? 'This field was deleted from Structured output. The alert keeps its last definition.' : <>This field comes from your workspace. Edit it in <Link to="/structured-output" className="link">Structured output</Link> — this alert picks up the change.</>}
+        {deleted ? 'This field was deleted from Dispositions. The alert keeps its last definition.' : <>This field comes from your workspace. Edit it in <Link to="/structured-output" className="link">Dispositions</Link> — this alert picks up the change.</>}
       </div>
       <div className="row" style={{ justifyContent: 'space-between', marginTop: 4 }}>
         {canRemove ? (

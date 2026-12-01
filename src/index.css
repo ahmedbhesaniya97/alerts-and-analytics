@@ -419,3 +419,54 @@ pre.code { background: #111; color: #e8e8e4; border-radius: 8px; padding: 12px 1
 #history { scroll-margin-top: 16px; }
 .an-sample { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--ink-2); background: var(--info-bg); border-radius: 8px; padding: 9px 14px; margin-bottom: 14px; }
 .an-sample b { color: var(--ink); font-weight: 600; }
+
+/* ───────── trends + heatmap ───────── */
+.modal.wide { max-width: 1120px; }
+.trend-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-bottom: 1px solid var(--line); }
+.trend-tile { display: flex; flex-direction: column; gap: 5px; text-align: left; padding: 14px 18px 12px; border: 0; background: #fafaf9; border-right: 1px solid var(--line); box-shadow: inset 0 -2px 0 transparent; cursor: pointer; }
+.trend-tile:first-child { border-top-left-radius: var(--radius); }
+.trend-tile:last-child { border-right: 0; border-top-right-radius: var(--radius); }
+.trend-tile:hover { background: #fff; }
+.trend-tile.on { background: #fff; box-shadow: inset 0 -2px 0 var(--ink); }
+.trend-tile .label { font-size: 13.5px; font-weight: 500; color: var(--ink-2); }
+.trend-tile.on .label { color: var(--ink); }
+.trend-tile .value { font-size: 25px; font-weight: 500; letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.trend-tile .foot { font-family: var(--mono); font-size: 11px; color: var(--ink-3); }
+.delta-row { min-height: 18px; }
+.delta { font-family: var(--mono); font-size: 11px; color: var(--ink-2); }
+.delta.good { color: var(--good); }
+.delta.bad { color: var(--bad); }
+.heat-head { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.heat-tools { gap: 8px; flex-wrap: wrap; align-items: center; }
+.icon-seg button { padding: 0 8px; display: inline-flex; align-items: center; }
+.heat-legend { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-3); margin-right: 4px; }
+.heat-legend i { display: inline-block; width: 120px; height: 8px; border-radius: 4px; }
+.heat-scroll { overflow-x: auto; padding-top: 4px; }
+.heatmap { position: relative; display: grid; gap: 5px; min-width: 520px; }
+.heat-month { font-size: 12px; color: var(--ink-3); white-space: nowrap; padding-bottom: 2px; }
+.heat-day { font-size: 12px; color: var(--ink-2); display: flex; align-items: center; }
+.heat-cell { height: 26px; border-radius: 4px; border: 0; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.04); padding: 0; cursor: default; transition: box-shadow 0.1s; }
+.heatmap.big .heat-cell { height: 44px; }
+.heat-cell.empty { background: transparent; box-shadow: none; }
+.heat-cell:not(.empty):hover, .heat-cell:focus-visible { box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px var(--accent); outline: none; }
+.heat-cell.today { box-shadow: 0 0 0 2px #fff, 0 0 0 3px var(--ink-3); }
+.heat-tip { position: absolute; transform: translate(-50%, calc(-100% - 8px)); background: #111; color: #fff; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; display: flex; flex-direction: column; gap: 2px; white-space: nowrap; pointer-events: none; z-index: 2; }
+.heat-tip .muted-tip { font-size: 11px; color: #b5b5b0; }
+@media (max-width: 720px) {
+  .trend-tiles { grid-template-columns: 1fr; }
+  .trend-tile { border-right: 0; border-bottom: 1px solid var(--line); border-radius: 0 !important; }
+  .trend-tile:first-child { border-top-left-radius: var(--radius) !important; border-top-right-radius: var(--radius) !important; }
+  .trend-tile:last-child { border-bottom: 0; }
+}
+.trends-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
+.trends-grid > .card { display: flex; flex-direction: column; min-width: 0; }
+.trends-grid .heatmap { min-width: 0; }
+.trends-grid .heat-legend i { width: 72px; }
+.trends-grid .trend-tile { padding: 12px 14px 10px; }
+.trends-grid .trend-tile .value { font-size: 21px; }
+.trends-grid .trend-tile .foot { white-space: normal; }
+@media (max-width: 1180px) { .trends-grid { grid-template-columns: minmax(0, 1fr); } .trends-grid .heatmap { min-width: 520px; } }
+.trends-grid .card-head.heat-head { flex-direction: column; align-items: stretch; gap: 10px; }
+.trends-grid .heat-tools { justify-content: space-between; }
+.trends-grid .heat-tools .heat-legend { margin-right: auto; }
+.trends-grid .heat-cell { height: 34px; }

@@ -8,9 +8,14 @@ import { useStore } from '../lib/store'
 import { Badge, Button, Callout, Confidence, Drawer, Empty, Field, Modal, ResultBadge, Segmented, SessionBadge } from './ui'
 
 // ───────────── filters ─────────────
-export function FilterBar() {
+/** `dateOnly` shows just the date range (Analytics); any agent or status filter left over is cleared so nothing hidden applies. */
+export function FilterBar({ dateOnly = false }: { dateOnly?: boolean }) {
   const { state, setFilters } = useStore()
   const f = state.filters
+  const hiddenSet = dateOnly && (f.agentId !== 'all' || f.status !== 'all')
+  useEffect(() => {
+    if (hiddenSet) setFilters({ agentId: 'all', status: 'all' })
+  }, [hiddenSet, setFilters])
   const dirty = f.range !== DEFAULT_FILTERS.range || f.agentId !== 'all' || f.status !== 'all'
   return (
     <div className="filters">
@@ -32,6 +37,8 @@ export function FilterBar() {
           <input type="date" className="input sm" aria-label="To date" value={f.to} min={f.from || undefined} onChange={(e) => setFilters({ to: e.target.value })} />
         </>
       )}
+      {!dateOnly && (
+        <>
       <select className="select sm" aria-label="Agent" value={f.agentId} onChange={(e) => setFilters({ agentId: e.target.value })}>
         <option value="all">All agents</option>
         {state.agents.map((a) => (
@@ -48,6 +55,8 @@ export function FilterBar() {
           </option>
         ))}
       </select>
+        </>
+      )}
       {dirty && (
         <Button variant="ghost" onClick={() => setFilters({ ...DEFAULT_FILTERS })}>
           <X size={12} /> Reset
@@ -219,8 +228,8 @@ export function SessionDrawer() {
           {results.length === 0 ? (
             <Callout>
               {skipped
-                ? `Structured output didn’t run on this call because ${skipped}, below the workspace run conditions.`
-                : 'No structured output fields were active when this call ended, so nothing was extracted. Fields are never applied to earlier calls.'}
+                ? `Dispositions weren’t captured on this call because ${skipped}, below the workspace run conditions.`
+                : 'No dispositions were active when this call ended, so nothing was extracted. Fields are never applied to earlier calls.'}
             </Callout>
           ) : (
             <div className="stack" style={{ gap: 8 }}>
@@ -348,7 +357,7 @@ export function SimulateModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal
       title="Simulate finished calls"
-      subtitle="Stands in for real traffic. Each call ends, then the AI fills in every active structured output field from its transcript."
+      subtitle="Stands in for real traffic. Each call ends, then the AI fills in every active disposition from its transcript."
       onClose={onClose}
       footer={
         <>
@@ -395,7 +404,7 @@ export function SimulateModal({ onClose }: { onClose: () => void }) {
             <b>{active.length} active field{active.length === 1 ? '' : 's'}</b> will be filled in for each call: {active.map((t) => index.versionById.get(t.currentVersionId)?.name).join(', ')}.
           </Callout>
         ) : (
-          <Callout tone="warn">No structured output fields are switched on, so these calls will be recorded but nothing will be extracted. Add a field first to see analytics.</Callout>
+          <Callout tone="warn">No dispositions are switched on, so these calls will be recorded but nothing will be extracted. Add a field first to see analytics.</Callout>
         )}
       </div>
     </Modal>
