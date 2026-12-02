@@ -140,7 +140,7 @@ export default function StructuredOutput() {
       <div className="page-head">
         <div>
           <h1>Dispositions</h1>
-          <p>The fields the AI fills in after every conversation. Use them in Analytics charts and in custom alerts.</p>
+          <p>The fields the AI fills in after every conversation. Use them as metrics in Analytics and in custom alerts.</p>
         </div>
         <div className="row">
           <Button variant="primary" onClick={() => setEditing('new')}>
@@ -231,7 +231,7 @@ export default function StructuredOutput() {
                             <Pencil size={13} />
                           </Button>
                           {tab === 'active' && (
-                            <Button variant="ghost" icon aria-label="Chart this field in Analytics" title="Chart this field in Analytics" onClick={() => nav(`/analytics?chart=${t.id}`)}>
+                            <Button variant="ghost" icon aria-label="Track as a metric in Analytics" title="Track as a metric in Analytics" onClick={() => nav(`/analytics?metric=${t.id}`)}>
                               <BarChart3 size={13} />
                             </Button>
                           )}
@@ -272,7 +272,7 @@ export default function StructuredOutput() {
             <>
               <p>The AI will stop filling in this field for new calls.</p>
               <p>
-                The <b>{(index.resultsByTopic.get(removing.id)?.length ?? 0).toLocaleString()} results</b> already captured are kept. You can still see them on each call and in saved charts.
+                The <b>{(index.resultsByTopic.get(removing.id)?.length ?? 0).toLocaleString()} results</b> already captured are kept. You can still see them on each call.
               </p>
             </>
           }
@@ -395,7 +395,7 @@ function TopicDrawer({ topic, onClose }: { topic: Topic | null; onClose: () => v
               </div>
             </div>
           )}
-          <Field label="Name" error={show('name')} hint="Shown on your charts and on each call.">
+          <Field label="Name" error={show('name')} hint="Shown on your metrics and on each call.">
             <input
               className={`input ${show('name') ? 'invalid' : ''}`}
               value={cfg.name}
@@ -505,7 +505,7 @@ function TopicDrawer({ topic, onClose }: { topic: Topic | null; onClose: () => v
             </div>
             <pre className="code">{JSON.stringify(definition, null, 2)}</pre>
           </div>
-          {!readOnly && <Callout>{topic ? 'Changes apply to calls that end after you save. Earlier results stay exactly as they were.' : 'This field switches on as soon as you create it. In this demo it’s filled in with mock values for the existing calls so your charts have data.'}</Callout>}
+          {!readOnly && <Callout>{topic ? 'Changes apply to calls that end after you save. Earlier results stay exactly as they were.' : 'This field switches on as soon as you create it. In this demo it’s filled in with mock values for the existing calls so your metrics have data.'}</Callout>}
 
           {versions.length > 0 && (
             <div>

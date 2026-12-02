@@ -1,39 +1,45 @@
 import { AGENTS, hash, mulberry32 } from './mock'
 
 /**
- * Call activity for the Trends and heatmap cards: dialled, connected, transferred and talk time per day.
+ * Daily call activity behind the metric tiles, heatmap and trend charts.
  * These are telephony-level totals (every call, not just analysed ones), so they're mocked separately from
  * the demo sessions. Values are keyed by date, so a day always shows the same numbers.
  */
 export interface DayActivity {
   /** Local midnight of the day. */
   day: number
-  dialled: number
   connected: number
+  /** Connected calls by how they ended: completed + abandoned + transferred = connected. */
+  completed: number
+  abandoned: number
   transferred: number
-  /** Total talk time of connected calls, in seconds. */
-  talkSec: number
+  /** Voice-only figures (web chat has no talk time or early exits). */
+  voiceConnected: number
+  earlyExit: number
+  voiceTalkSec: number
 }
 
+/** Days shown in charts. Twice as many are generated so the tiles can compare with the period before. */
 export const TREND_DAYS = 90
 const DAY = 86_400_000
 
 interface Profile {
-  /** Calls dialled on a weekday / weekend day at the start of the window. */
   weekday: number
   weekend: number
-  connectRate: number
-  transferRate: number
+  voiceShare: number
+  abandon: number
+  transfer: number
+  earlyExit: number
   talkSec: number
 }
 
 const PROFILES: Record<string, Profile> = {
-  agt_booker: { weekday: 60, weekend: 14, connectRate: 0.71, transferRate: 0.13, talkSec: 214 },
-  agt_afterhours: { weekday: 18, weekend: 34, connectRate: 0.66, transferRate: 0.21, talkSec: 252 },
-  agt_reminder: { weekday: 42, weekend: 0, connectRate: 0.47, transferRate: 0.05, talkSec: 96 },
+  agt_booker: { weekday: 44, weekend: 10, voiceShare: 0.82, abandon: 0.055, transfer: 0.13, earlyExit: 0.05, talkSec: 172 },
+  agt_afterhours: { weekday: 12, weekend: 24, voiceShare: 0.9, abandon: 0.08, transfer: 0.18, earlyExit: 0.06, talkSec: 190 },
+  agt_reminder: { weekday: 22, weekend: 0, voiceShare: 1, abandon: 0.05, transfer: 0.05, earlyExit: 0.045, talkSec: 96 },
 }
 // Mon..Sun nudges, so the lines show a weekly rhythm.
-const DOW_RATE = [0.03, 0.02, 0.01, -0.01, -0.03, -0.02, 0.01]
+const DOW_RATE = [0.12, 0.06, 0, -0.04, -0.1, 0.08, 0.14]
 const DOW_TALK = [1.06, 1.03, 1, 0.98, 0.93, 0.9, 0.92]
 
 export function startOfDay(ts: number): number {
@@ -45,57 +51,54 @@ export function startOfDay(ts: number): number {
 /** Monday = 0 … Sunday = 6. */
 export const mondayIndex = (ts: number) => (new Date(ts).getDay() + 6) % 7
 
-const isoDay = (ts: number) => {
+export const isoDay = (ts: number) => {
   const d = new Date(ts)
-  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-/** The last 90 days up to and including today (today counts only the part of the day that has passed). */
+/** 180 days up to and including today (today counts only the part of the day that has passed). */
 export function dailyActivity(agentId: string, now: number): DayActivity[] {
   const today = startOfDay(now)
   const agents = agentId === 'all' ? AGENTS.map((a) => a.id) : [agentId]
+  const total = TREND_DAYS * 2
   const out: DayActivity[] = []
-  for (let i = TREND_DAYS - 1; i >= 0; i--) {
+  for (let i = total - 1; i >= 0; i--) {
     // Step by calendar day so DST changes don't shift the bucket.
     const d = new Date(today)
     d.setDate(d.getDate() - i)
     const day = d.getTime()
     const dow = mondayIndex(day)
-    const progress = (TREND_DAYS - 1 - i) / (TREND_DAYS - 1)
+    const progress = (total - 1 - i) / (total - 1)
     const elapsed = i === 0 ? Math.max(0.05, (now - today) / DAY) : 1
-    const row: DayActivity = { day, dialled: 0, connected: 0, transferred: 0, talkSec: 0 }
+    const row: DayActivity = { day, connected: 0, completed: 0, abandoned: 0, transferred: 0, voiceConnected: 0, earlyExit: 0, voiceTalkSec: 0 }
     for (const id of agents) {
       const p = PROFILES[id]
       if (!p) continue
       const rng = mulberry32(hash(`${id}:${isoDay(day)}`))
       const base = dow >= 5 ? p.weekend : p.weekday
-      const dialled = Math.round(base * (0.75 + progress * 0.45) * (0.85 + rng() * 0.3) * elapsed)
-      const rate = Math.min(0.95, Math.max(0.2, p.connectRate + DOW_RATE[dow] + (rng() - 0.5) * 0.03 + progress * 0.015))
-      const connected = Math.round(dialled * rate)
-      const transferred = Math.round(connected * p.transferRate * (0.85 + rng() * 0.3))
-      const talk = p.talkSec * DOW_TALK[dow] * (0.92 + rng() * 0.16)
-      row.dialled += dialled
+      const connected = Math.round(base * (0.7 + progress * 0.5) * (0.85 + rng() * 0.3) * elapsed)
+      const wave = 1 + DOW_RATE[dow] + (rng() - 0.5) * 0.25
+      const abandoned = Math.round(connected * p.abandon * wave)
+      const transferred = Math.round(connected * p.transfer * (2 - wave) * (0.9 + rng() * 0.2))
+      const voice = Math.round(connected * p.voiceShare)
       row.connected += connected
+      row.abandoned += abandoned
       row.transferred += transferred
-      row.talkSec += Math.round(connected * talk)
+      row.completed += Math.max(0, connected - abandoned - transferred)
+      row.voiceConnected += voice
+      row.earlyExit += Math.round(voice * p.earlyExit * wave)
+      row.voiceTalkSec += Math.round(voice * p.talkSec * DOW_TALK[dow] * (0.92 + rng() * 0.16))
     }
     out.push(row)
   }
   return out
 }
 
-export interface TrendTotals {
-  dialled: number
-  connected: number
-  transferred: number
-  talkSec: number
+/** "2:41" style minutes:seconds. */
+export function fmtClock(sec: number): string {
+  const s = Math.round(sec)
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
-
-export function totals(rows: DayActivity[]): TrendTotals {
-  return rows.reduce((t, r) => ({ dialled: t.dialled + r.dialled, connected: t.connected + r.connected, transferred: t.transferred + r.transferred, talkSec: t.talkSec + r.talkSec }), { dialled: 0, connected: 0, transferred: 0, talkSec: 0 })
-}
-
-export const ratio = (a: number, b: number) => (b ? a / b : null)
 
 /** "3 min 24 s" style, rounded to whole seconds. */
 export function fmtTalk(sec: number | null): string {
